@@ -28,15 +28,28 @@ export async function PUT(
     const { id } = await params
     const body = await request.json()
 
+    // Sanitize: only pass valid Workflow fields
+    const { id: _id, createdAt, updatedAt, ...rest } = body
+    const data: Record<string, unknown> = {}
+    if (rest.name !== undefined) data.name = rest.name
+    if (rest.projectId !== undefined) data.projectId = rest.projectId === null ? null : rest.projectId
+    if (rest.description !== undefined) data.description = rest.description
+    if (rest.webhookUrl !== undefined) data.webhookUrl = rest.webhookUrl
+    if (rest.payload !== undefined) data.payload = rest.payload
+    if (rest.trigger !== undefined) data.trigger = rest.trigger
+    if (rest.status !== undefined) data.status = rest.status
+    if (rest.lastRun !== undefined) data.lastRun = rest.lastRun ? new Date(rest.lastRun) : null
+
     const workflow = await db.workflow.update({
       where: { id },
-      data: body,
+      data,
     })
 
     return NextResponse.json(workflow)
   } catch (error) {
     console.error('Error updating workflow:', error)
-    return NextResponse.json({ error: 'Failed to update workflow' }, { status: 500 })
+    const msg = error instanceof Error ? error.message : 'Failed to update workflow'
+    return NextResponse.json({ error: msg }, { status: 500 })
   }
 }
 

@@ -136,10 +136,20 @@ export async function POST(request: NextRequest) {
       if (fetchError instanceof DOMException && fetchError.name === 'AbortError') {
         return NextResponse.json({ error: `n8n webhook timeout après ${timeout / 1000}s` }, { status: 504 })
       }
-      throw fetchError
+      const msg = fetchError instanceof Error ? fetchError.message : 'Unknown error'
+      // Detect common Docker/localhost issues
+      let hint = ''
+      if (msg.includes('ECONNREFUSED') || msg.includes('ENOTFOUND') || msg.includes('fetch failed')) {
+        hint = ' | Hint: Si n8n est dans Docker, utilisez l\'IP locale au lieu de localhost (ex: 192.168.x.x:5678)'
+      }
+      return NextResponse.json(
+        { error: `n8n webhook unreachable: ${msg}${hint}` },
+        { status: 502 }
+      )
     }
   } catch (error) {
     console.error('Error proxying to n8n:', error)
-    return NextResponse.json({ error: 'Failed to proxy to n8n webhook' }, { status: 500 })
+    const msg = error instanceof Error ? error.message : 'Failed to proxy to n8n webhook'
+    return NextResponse.json({ error: msg }, { status: 500 })
   }
 }

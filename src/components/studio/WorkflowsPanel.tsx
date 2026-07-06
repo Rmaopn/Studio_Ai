@@ -214,7 +214,8 @@ export default function WorkflowsPanel() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(editingWorkflow),
         })
-        if (!res.ok) throw new Error('Failed to create workflow')
+        const errorData = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(errorData.error || 'Failed to create workflow')
         toast.success('Workflow créé avec succès')
       } else {
         const res = await fetch(`/api/workflows/${editingWorkflow.id}`, {
@@ -222,13 +223,14 @@ export default function WorkflowsPanel() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(editingWorkflow),
         })
-        if (!res.ok) throw new Error('Failed to update workflow')
+        const errorData = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(errorData.error || 'Failed to update workflow')
         toast.success('Workflow mis à jour')
       }
       setEditorOpen(false)
       fetchWorkflows()
-    } catch {
-      toast.error('Erreur lors de la sauvegarde du workflow')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde du workflow')
     }
   }
 
@@ -348,12 +350,27 @@ export default function WorkflowsPanel() {
         toast.success('Webhook testé avec succès')
       } else {
         setWebhookTestSuccess(false)
-        setWebhookTestResponse(`Erreur ${res.status}: ${res.statusText}`)
+        let errorMsg = `Erreur ${res.status}: ${res.statusText}`
+        try {
+          const errBody = await res.json()
+          if (errBody.details) errorMsg += `\n${errBody.details}`
+        } catch {}
+        // Detect Docker/localhost issues
+        if (errorMsg.includes('500') || errorMsg.includes('Failed to proxy')) {
+          errorMsg += '\n\n💡 Si n8n est dans Docker, utilisez l\'IP de votre machine (ex: http://192.168.x.x:5678/webhook/...) au lieu de localhost.'
+          errorMsg += '\n💡 Ou dans Docker : http://host.docker.internal:5678/webhook/...'
+        }
+        setWebhookTestResponse(errorMsg)
         toast.error('Échec du test webhook')
       }
     } catch (err) {
       setWebhookTestSuccess(false)
-      setWebhookTestResponse(`Erreur: ${err instanceof Error ? err.message : 'Erreur inconnue'}`)
+      let errorMsg = `Erreur: ${err instanceof Error ? err.message : 'Erreur inconnue'}`
+      if (errorMsg.includes('fetch') || errorMsg.includes('network') || errorMsg.includes('ECONNREFUSED')) {
+        errorMsg += '\n\n💡 n8n est-il bien démarré ? Vérifiez que votre conteneur Docker est actif.'
+        errorMsg += '\n💡 Si l\'app tourne sur un serveur distant, remplacez localhost par l\'IP de votre machine.'
+      }
+      setWebhookTestResponse(errorMsg)
       toast.error('Erreur lors du test webhook')
     } finally {
       setWebhookTestLoading(false)
@@ -386,9 +403,9 @@ export default function WorkflowsPanel() {
           <Button
             variant="outline"
             onClick={handleTestConnection}
-            disabled={connectionLoading}
+            disabled={connTestLoading}
           >
-            {connectionLoading ? (
+            {connTestLoading ? (
               <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
             ) : (
               <Link className="size-4" />
@@ -606,7 +623,7 @@ export default function WorkflowsPanel() {
                 <div className="flex gap-2">
                   <Input
                     id="wf-webhook"
-                    placeholder="https://votre-n8n.com/webhook/..."
+                    placeholder="http://192.168.x.x:5678/webhook/mon-webhook"
                     value={editingWorkflow.webhookUrl}
                     onChange={(e) => updateField('webhookUrl', e.target.value)}
                     className="flex-1 font-mono text-sm"
@@ -622,6 +639,16 @@ export default function WorkflowsPanel() {
                     </Button>
                   )}
                 </div>
+                {editingWorkflow.webhookUrl && editingWorkflow.webhookUrl.includes('localhost') && (
+                  <p className="text-xs text-amber-500 flex items-start gap-1">
+                    <span>⚠️</span>
+                    <span>
+                      <b>localhost</b> ne fonctionne que si l'application tourne sur la même machine que n8n.
+                      Avec Docker, utilisez votre IP locale (ex: <code className="bg-zinc-800 px-1 rounded">192.168.x.x:5678</code>)
+                      ou <code className="bg-zinc-800 px-1 rounded">host.docker.internal:5678</code> si l'app est aussi dans Docker.
+                    </span>
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
