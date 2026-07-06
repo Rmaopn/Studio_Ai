@@ -1,0 +1,107 @@
+{
+  "name": "📝 Cinéma Studio — Analyse Scène (Mood/Shot)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cinema-studio/analyze-scene",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "e5f6a7b8-5555-4000-8000-000000000001",
+      "name": "Webhook Input",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 340],
+      "webhookId": "cinema-analyze-scene"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sys-005",
+              "name": "systemPrompt",
+              "value": "Tu est un directeur de la photographie et un storyboarder expert. Tu analyses une scène et proposes des plans cinématographiques.\n\nTu DOIS répondre UNIQUEMENT avec un objet JSON valide, sans markdown ni backticks.\n\nFormat obligatoire :\n{\n  \"mood\": {\n    \"primary\": \"humeur principale\",\n    \"secondary\": \"humeur secondaire\",\n    \"intensity\": 7,\n    \"colorPalette\": [\"couleurs suggérées\"]\n  },\n  \"shots\": [\n    {\n      \"order\": 1,\n      \"type\": \"plan_général|plan_moyen|gros_plan|travelling|plongée|contre_plongée|plan_épaule|insert\",\n      \"angle\": \"description de l'angle de caméra\",\n      \"movement\": \"mouvement ( fixe, panoramique, travelling avant/arrière, dolly zoom )\",\n      \"lens\": \"focale suggérée ( ex: 35mm, 50mm, 85mm )\",\n      \"duration\": \"durée estimée en secondes\",\n      \"description\": \"Ce qu'on voit dans ce plan\",\n      \"sound\": \"Son associé\"\n    }\n  ],\n  \"transitions\": [\"transitions suggérées entre les plans\"],\n  \"references\": [\"références cinématographiques ( films/réalisateurs )\"]\n}",
+              "type": "string"
+            },
+            {
+              "id": "usr-005",
+              "name": "userPrompt",
+              "value": "=Analyse cette scène et propose un découpage technique :\n\n{{ $json.sceneContent }}\n\nGenre du projet : {{ $json.genre || 'non défini' }}\nStyle visuel : {{ $json.visualStyle || 'non défini' }}",
+              "type": "string"
+            },
+            {
+              "id": "msg-005",
+              "name": "messages",
+              "value": "={{ [{ role: 'system', content: $systemPrompt }, { role: 'user', content: $userPrompt }] }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5f6a7b8-5555-4000-8000-000000000002",
+      "name": "Préparer Analyse Scène",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.mistral.ai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Content-Type", "value": "application/json" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'mistral-large-latest', messages: $messages, temperature: 0.6, response_format: { type: 'json_object' } }) }}",
+        "options": { "timeout": 90000 }
+      },
+      "id": "e5f6a7b8-5555-4000-8000-000000000003",
+      "name": "Appeler Mistral AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 340],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REMPLACEZ_PAR_VOTRE_CREDENTIAL_ID",
+          "name": "Mistral API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const responseText = $input.first().json.choices?.[0]?.message?.content || '';\nlet parsed;\ntry { parsed = JSON.parse(responseText); } catch (e) { parsed = { raw: responseText, error: 'Réponse non-JSON parsable' }; }\nif (!parsed.shots) parsed.shots = [];\nif (!parsed.transitions) parsed.transitions = [];\nif (!parsed.references) parsed.references = [];\nreturn [{ json: { success: true, action: 'analyze_scene', data: parsed, generatedAt: new Date().toISOString() } }];"
+      },
+      "id": "e5f6a7b8-5555-4000-8000-000000000004",
+      "name": "Formater Analyse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 340]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": { "responseHeaders": { "entries": [{ "name": "Content-Type", "value": "application/json" }] } }
+      },
+      "id": "e5f6a7b8-5555-4000-8000-000000000005",
+      "name": "Répondre au Studio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 340]
+    }
+  ],
+  "connections": {
+    "Webhook Input": { "main": [[{ "node": "Préparer Analyse Scène", "type": "main", "index": 0 }]] },
+    "Préparer Analyse Scène": { "main": [[{ "node": "Appeler Mistral AI", "type": "main", "index": 0 }]] },
+    "Appeler Mistral AI": { "main": [[{ "node": "Formater Analyse", "type": "main", "index": 0 }]] },
+    "Formater Analyse": { "main": [[{ "node": "Répondre au Studio", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveManualExecutions": true, "callerPolicy": "workflowsFromSameOwner" },
+  "meta": { "instanceId": "cinema-studio-hub" },
+  "tags": [{ "name": "cinema-studio", "createdAt": "2026-07-07T00:00:00.000Z", "updatedAt": "2026-07-07T00:00:00.000Z" }]
+}

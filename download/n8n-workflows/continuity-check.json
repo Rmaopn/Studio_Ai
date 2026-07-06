@@ -1,0 +1,129 @@
+{
+  "name": "🔍 Cinéma Studio — Vérification Continuité",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cinema-studio/continuity-check",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c3d4e5f6-3333-4000-8000-000000000001",
+      "name": "Webhook Input",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 340],
+      "webhookId": "cinema-continuity-check"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sys-003",
+              "name": "systemPrompt",
+              "value": "Tu es un script doctor et responsable de continuité pour un studio de cinéma. Tu analyses les scènes d'un projet pour détecter les incohérences.\n\nTu DOIS répondre UNIQUEMENT avec un objet JSON valide, sans markdown ni backticks.\n\nFormat obligatoire :\n{\n  \"status\": \"ok|warning|error\",\n  \"score\": 85,\n  \"summary\": \"Résumé en 2-3 phrases de l'état de continuité\",\n  \"issues\": [\n    {\n      \"severity\": \"high|medium|low\",\n      \"category\": \"chronologie|personnage|lieu|accessoire|ton|dialogue\",\n      \"description\": \"Description claire du problème\",\n      \"scenes\": [\"IDs des scènes concernées\"],\n      \"suggestion\": \"Suggestion de correction\"\n    }\n  ],\n  \"strengths\": [\"Points forts de la continuité narrative\"],\n  \"overallArc\": \"Évaluation de l'arc narratif global\"\n}",
+              "type": "string"
+            },
+            {
+              "id": "usr-003",
+              "name": "userPrompt",
+              "value": "=Analyse la continuité narrative des scènes suivantes :\n\n{{ $json.scenesDump }}\n\nVérifie :\n- Cohérence chronologique\n- Cohérence des personnages ( apparence, comportement, connaissances )\n- Cohérence des lieux\n- Cohérence des accessoires\n- Ton et ambiance\n- Logique des dialogues",
+              "type": "string"
+            },
+            {
+              "id": "msg-003",
+              "name": "messages",
+              "value": "={{ [{ role: 'system', content: $systemPrompt }, { role: 'user', content: $userPrompt }] }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c3d4e5f6-3333-4000-8000-000000000002",
+      "name": "Préparer Analyse",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.mistral.ai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'mistral-large-latest', messages: $messages, temperature: 0.3, response_format: { type: 'json_object' } }) }}",
+        "options": { "timeout": 90000 }
+      },
+      "id": "c3d4e5f6-3333-4000-8000-000000000003",
+      "name": "Appeler Mistral AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 340],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REMPLACEZ_PAR_VOTRE_CREDENTIAL_ID",
+          "name": "Mistral API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const responseText = $input.first().json.choices?.[0]?.message?.content || '';\nlet parsed;\ntry {\n  parsed = JSON.parse(responseText);\n} catch (e) {\n  parsed = { raw: responseText, error: 'Réponse non-JSON parsable' };\n}\n\n// Ensure arrays exist\nif (!parsed.issues) parsed.issues = [];\nif (!parsed.strengths) parsed.strengths = [];\n\nreturn [{\n  json: {\n    success: true,\n    action: 'continuity_check',\n    data: parsed,\n    generatedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "c3d4e5f6-3333-4000-8000-000000000004",
+      "name": "Formater Résultat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 340]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              { "name": "Content-Type", "value": "application/json" }
+            ]
+          }
+        }
+      },
+      "id": "c3d4e5f6-3333-4000-8000-000000000005",
+      "name": "Répondre au Studio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 340]
+    }
+  ],
+  "connections": {
+    "Webhook Input": {
+      "main": [[{ "node": "Préparer Analyse", "type": "main", "index": 0 }]]
+    },
+    "Préparer Analyse": {
+      "main": [[{ "node": "Appeler Mistral AI", "type": "main", "index": 0 }]]
+    },
+    "Appeler Mistral AI": {
+      "main": [[{ "node": "Formater Résultat", "type": "main", "index": 0 }]]
+    },
+    "Formater Résultat": {
+      "main": [[{ "node": "Répondre au Studio", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": { "instanceId": "cinema-studio-hub" },
+  "tags": [{ "name": "cinema-studio", "createdAt": "2026-07-07T00:00:00.000Z", "updatedAt": "2026-07-07T00:00:00.000Z" }]
+}

@@ -1,0 +1,107 @@
+{
+  "name": "🎬 Cinéma Studio — Générer Lieu",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cinema-studio/generate-location",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "d4e5f6a7-4444-4000-8000-000000000001",
+      "name": "Webhook Input",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 340],
+      "webhookId": "cinema-generate-location"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sys-004",
+              "name": "systemPrompt",
+              "value": "Tu es un chef décorateur et directeur artistique pour un studio de cinéma. Tu crées des descriptions de lieux détaillées.\n\nTu DOIS répondre UNIQUEMENT avec un objet JSON valide, sans markdown ni backticks.\n\nFormat obligatoire :\n{\n  \"name\": \"Nom du lieu\",\n  \"type\": \"interior|exterior|mixed\",\n  \"era\": \"Époque ( contemporain, médiéval, futuriste... )\",\n  \"description\": \"Description visuelle détaillée en 3-4 phrases\",\n  \"atmosphere\": \"Ambiance ( lumineux, sombre, claustrophobe, vaste... )\",\n  \"lighting\": \"Éclairage naturel/artificiel, direction de la lumière\",\n  \"keyElements\": [ \"éléments visuels clés du décor\" ],\n  \"soundEnvironment\": \"Environnement sonore ( bruit de fond, acoustique )\",\n  \"accessRestrictions\": \"Contraintes de tournage éventuelles\",\n  \"basePrompt\": \"Prompt en anglais pour générer une image IA du lieu\"\n}",
+              "type": "string"
+            },
+            {
+              "id": "usr-004",
+              "name": "userPrompt",
+              "value": "=Crée un lieu de tournage avec les critères suivants :\n\nType : {{ $json.type || 'non défini' }}\nContexte : {{ $json.context || 'non défini' }}\n\nDescription de l'utilisateur :\n{{ $json.prompt }}",
+              "type": "string"
+            },
+            {
+              "id": "msg-004",
+              "name": "messages",
+              "value": "={{ [{ role: 'system', content: $systemPrompt }, { role: 'user', content: $userPrompt }] }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4e5f6a7-4444-4000-8000-000000000002",
+      "name": "Préparer Prompt Lieu",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.mistral.ai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Content-Type", "value": "application/json" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'mistral-large-latest', messages: $messages, temperature: 0.7, response_format: { type: 'json_object' } }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "d4e5f6a7-4444-4000-8000-000000000003",
+      "name": "Appeler Mistral AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 340],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REMPLACEZ_PAR_VOTRE_CREDENTIAL_ID",
+          "name": "Mistral API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const responseText = $input.first().json.choices?.[0]?.message?.content || '';\nlet parsed;\ntry { parsed = JSON.parse(responseText); } catch (e) { parsed = { raw: responseText, error: 'Réponse non-JSON parsable' }; }\nreturn [{ json: { success: true, action: 'generate_location', data: parsed, generatedAt: new Date().toISOString() } }];"
+      },
+      "id": "d4e5f6a7-4444-4000-8000-000000000004",
+      "name": "Formater Réponse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 340]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": { "responseHeaders": { "entries": [{ "name": "Content-Type", "value": "application/json" }] } }
+      },
+      "id": "d4e5f6a7-4444-4000-8000-000000000005",
+      "name": "Répondre au Studio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 340]
+    }
+  ],
+  "connections": {
+    "Webhook Input": { "main": [[{ "node": "Préparer Prompt Lieu", "type": "main", "index": 0 }]] },
+    "Préparer Prompt Lieu": { "main": [[{ "node": "Appeler Mistral AI", "type": "main", "index": 0 }]] },
+    "Appeler Mistral AI": { "main": [[{ "node": "Formater Réponse", "type": "main", "index": 0 }]] },
+    "Formater Réponse": { "main": [[{ "node": "Répondre au Studio", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveManualExecutions": true, "callerPolicy": "workflowsFromSameOwner" },
+  "meta": { "instanceId": "cinema-studio-hub" },
+  "tags": [{ "name": "cinema-studio", "createdAt": "2026-07-07T00:00:00.000Z", "updatedAt": "2026-07-07T00:00:00.000Z" }]
+}
