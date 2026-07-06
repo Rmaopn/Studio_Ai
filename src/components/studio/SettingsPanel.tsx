@@ -19,6 +19,22 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 
 interface Setting { id: string; key: string; value: string; category: string }
 
+// Apply accent color to CSS custom properties
+function applyTheme(accentOklch: string) {
+  const root = document.documentElement
+  root.style.setProperty('--primary', accentOklch)
+  // Derive ring from primary
+  root.style.setProperty('--ring', accentOklch)
+  // sidebar-primary
+  root.style.setProperty('--sidebar-primary', accentOklch)
+  root.style.setProperty('--sidebar-ring', accentOklch)
+  // Update the logo gradient — keep the second stop as cyan for contrast
+  const logoEl = document.querySelector('[data-logo-gradient]')
+  if (logoEl) {
+    (logoEl as HTMLElement).style.background = `linear-gradient(to right, ${accentOklch}, oklch(0.72 0.14 195))`
+  }
+}
+
 export default function SettingsPanel() {
   const [settings, setSettings] = useState<Setting[]>([])
   const [loading, setLoading] = useState(true)
@@ -55,6 +71,14 @@ export default function SettingsPanel() {
   }, [])
 
   useEffect(() => { fetchSettings() }, [fetchSettings])
+
+  // Restore saved theme on mount
+  useEffect(() => {
+    const savedAccent = settings.find(s => s.key === 'theme_accent')?.value
+    if (savedAccent) applyTheme(savedAccent)
+    const compact = settings.find(s => s.key === 'theme_compact')?.value === 'true'
+    if (compact) document.documentElement.classList.add('theme-compact')
+  }, [settings])
 
   const testMistral = async () => {
     setMistralTest({ status: 'loading', message: 'Connexion en cours...' })
@@ -276,27 +300,112 @@ export default function SettingsPanel() {
       </Card>
 
       {/* Thème */}
-      <Card className="p-6 border border-border space-y-4">
+      <Card className="p-6 border border-border space-y-5">
         <div className="flex items-center gap-2">
           <Palette className="size-5 text-purple-400" />
           <h3 className="text-lg font-semibold">Thème</h3>
         </div>
         <Separator />
+
+        {/* Presets */}
+        <div className="space-y-3">
+          <Label>Palette de couleurs</Label>
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              { id: 'noir-amber', name: 'Noir & Ambre', accent: 'bg-amber-500', bg: 'from-zinc-900 to-amber-950/30', primary: 'oklch(0.78 0.14 75)' },
+              { id: 'noir-cyan', name: 'Noir & Cyan', accent: 'bg-cyan-500', bg: 'from-zinc-900 to-cyan-950/30', primary: 'oklch(0.72 0.14 195)' },
+              { id: 'noir-violet', name: 'Noir & Violet', accent: 'bg-purple-500', bg: 'from-zinc-900 to-purple-950/30', primary: 'oklch(0.7 0.15 300)' },
+              { id: 'noir-emeraude', name: 'Noir & Émeraude', accent: 'bg-emerald-500', bg: 'from-zinc-900 to-emerald-950/30', primary: 'oklch(0.65 0.18 150)' },
+              { id: 'noir-rose', name: 'Noir & Rose', accent: 'bg-rose-500', bg: 'from-zinc-900 to-rose-950/30', primary: 'oklch(0.7 0.15 10)' },
+              { id: 'noir-bleu', name: 'Noir & Bleu', accent: 'bg-blue-500', bg: 'from-zinc-900 to-blue-950/30', primary: 'oklch(0.65 0.15 260)' },
+            ].map(preset => (
+              <button
+                key={preset.id}
+                onClick={() => {
+                  set('theme_preset', preset.id, 'theme')
+                  set('theme_accent', preset.primary, 'theme')
+                  applyTheme(preset.primary)
+                }}
+                className={cn(
+                  'relative rounded-xl border-2 p-3 text-left transition-all hover:scale-[1.02]',
+                  get('theme_preset', 'noir-amber') === preset.id
+                    ? 'border-primary shadow-lg shadow-primary/10'
+                    : 'border-border hover:border-border/80'
+                )}
+              >
+                <div className={cn('h-10 rounded-lg bg-gradient-to-br mb-2', preset.bg)} />
+                <div className="flex items-center gap-2">
+                  <div className={cn('w-3 h-3 rounded-full', preset.accent)} />
+                  <span className="text-xs font-medium">{preset.name}</span>
+                </div>
+                {get('theme_preset', 'noir-amber') === preset.id && (
+                  <CheckCircle className="absolute top-2 right-2 size-4 text-primary" />
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Custom accent color */}
+        <div className="space-y-3">
+          <Label className="flex items-center gap-2">
+            Couleur d&apos;accent personnalisée
+            <Zap className="size-3.5 text-amber-400" />
+          </Label>
+          <div className="flex items-center gap-3">
+            <div className="flex gap-2">
+              {[
+                { color: 'bg-amber-500', value: 'oklch(0.78 0.14 75)' },
+                { color: 'bg-cyan-500', value: 'oklch(0.72 0.14 195)' },
+                { color: 'bg-purple-500', value: 'oklch(0.7 0.15 300)' },
+                { color: 'bg-emerald-500', value: 'oklch(0.65 0.18 150)' },
+                { color: 'bg-rose-500', value: 'oklch(0.7 0.15 10)' },
+                { color: 'bg-blue-500', value: 'oklch(0.65 0.15 260)' },
+                { color: 'bg-orange-500', value: 'oklch(0.75 0.16 55)' },
+                { color: 'bg-lime-400', value: 'oklch(0.8 0.18 130)' },
+              ].map(c => (
+                <button
+                  key={c.color}
+                  onClick={() => {
+                    set('theme_accent', c.value, 'theme')
+                    applyTheme(c.value)
+                  }}
+                  className={cn(
+                    'w-7 h-7 rounded-full transition-all hover:scale-110',
+                    c.color,
+                    get('theme_accent', 'oklch(0.78 0.14 75)') === c.value
+                      ? 'ring-2 ring-offset-2 ring-offset-background scale-110'
+                      : 'opacity-60 hover:opacity-100'
+                  )}
+                  title={c.color.split('-')[1]}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Dark mode info */}
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm font-medium">Mode Sombre</p>
-            <p className="text-xs text-muted-foreground">Le thème sombre est activé par défaut pour un confort optimal lors de longues sessions de travail.</p>
+            <p className="text-xs text-muted-foreground">Le thème sombre est activé par défaut pour un confort optimal en post-production.</p>
           </div>
           <Switch checked={true} disabled />
         </div>
-        <div className="flex items-center gap-3 mt-2">
-          <span className="text-xs text-muted-foreground">Couleur d&apos;accent :</span>
-          <div className="flex gap-2">
-            <div className="w-6 h-6 rounded-full bg-amber-500 ring-2 ring-amber-500/50 ring-offset-2 ring-offset-background" />
-            <div className="w-6 h-6 rounded-full bg-cyan-500 opacity-50 cursor-pointer hover:opacity-100 transition-opacity" />
-            <div className="w-6 h-6 rounded-full bg-purple-500 opacity-50 cursor-pointer hover:opacity-100 transition-opacity" />
-            <div className="w-6 h-6 rounded-full bg-emerald-500 opacity-50 cursor-pointer hover:opacity-100 transition-opacity" />
+
+        {/* Compact mode */}
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm font-medium">Mode Compact</p>
+            <p className="text-xs text-muted-foreground">Réduit l'espacement pour afficher plus de contenu à l'écran.</p>
           </div>
+          <Switch
+            checked={get('theme_compact', 'false') === 'true'}
+            onCheckedChange={v => {
+              set('theme_compact', String(v), 'theme')
+              document.documentElement.classList.toggle('theme-compact', v)
+            }}
+          />
         </div>
       </Card>
 

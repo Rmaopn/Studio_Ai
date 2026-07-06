@@ -19,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import ImageUpload from '@/components/studio/ImageUpload'
 
 const ROLE_COLORS: Record<string, string> = {
   protagonist: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
@@ -60,7 +61,7 @@ export default function CharactersPanel() {
     setEditingChar({
       projectId: activeProjectId, name: 'Nouveau Personnage', role: 'secondary', age: 30,
       gender: '', appearance: '', height: '', style: '', personality: '',
-      backstory: '', voice: '', basePrompt: '', currentState: '',
+      backstory: '', voice: '', basePrompt: '', currentState: '', image: '',
     })
     setCurrentTab('info')
     setDialogOpen(true)
@@ -165,18 +166,31 @@ export default function CharactersPanel() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {characters.map(char => (
-            <Card key={char.id} onClick={() => handleEdit(char)} className="studio-card cursor-pointer p-6">
-              <div className="flex items-center justify-between mb-3">
-                <Badge className={cn('text-xs', ROLE_COLORS[char.role] || ROLE_COLORS.extra)}>
-                  {ROLE_LABELS[char.role] || char.role}
-                </Badge>
-                <span className="text-[10px] text-emerald-400">Continuité OK</span>
+            <Card key={char.id} onClick={() => handleEdit(char)} className="studio-card cursor-pointer p-0 overflow-hidden">
+              {/* Image area */}
+              <div className="relative">
+                <ImageUpload
+                  value={char.image || ''}
+                  onChange={(url) => { const updated = characters.map(c => c.id === char.id ? { ...c, image: url } : c); setCharacters(updated); fetch(`/api/characters/${char.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...char, image: url }) }) }}
+                  onRemove={() => { const updated = characters.map(c => c.id === char.id ? { ...c, image: '' } : c); setCharacters(updated); fetch(`/api/characters/${char.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...char, image: '' }) }) }}
+                  size="lg"
+                  aspectClass="aspect-video"
+                  label="Ajouter une photo du personnage"
+                />
               </div>
-              <h3 className="text-xl font-semibold mb-2">{char.name}</h3>
-              <p className="text-sm text-muted-foreground line-clamp-3">{char.appearance || 'Aucune description'}</p>
-              <div className="mt-4 pt-4 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-                <span>{char.age} ans{char.gender ? ` · ${char.gender}` : ''}</span>
-                <Eye className="size-3.5" />
+              <div className="p-4 pt-3">
+                <div className="flex items-center justify-between mb-2">
+                  <Badge className={cn('text-xs', ROLE_COLORS[char.role] || ROLE_COLORS.extra)}>
+                    {ROLE_LABELS[char.role] || char.role}
+                  </Badge>
+                  <span className="text-[10px] text-emerald-400">Continuité OK</span>
+                </div>
+                <h3 className="text-lg font-semibold mb-1.5">{char.name}</h3>
+                <p className="text-sm text-muted-foreground line-clamp-2">{char.appearance || 'Aucune description'}</p>
+                <div className="mt-3 pt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
+                  <span>{char.age} ans{char.gender ? ` · ${char.gender}` : ''}</span>
+                  <Eye className="size-3.5" />
+                </div>
               </div>
             </Card>
           ))}
@@ -211,6 +225,16 @@ export default function CharactersPanel() {
                   </div>
                   <div><Label>Âge</Label><Input type="number" value={editingChar?.age || 30} onChange={e => updateField('age', +e.target.value)} className="mt-1" /></div>
                   <div><Label>Genre</Label><Input value={editingChar?.gender || ''} onChange={e => updateField('gender', e.target.value)} className="mt-1" placeholder="Femme, Homme..." /></div>
+                </div>
+                <div className="space-y-2 pt-2">
+                  <Label>Photo du personnage</Label>
+                  <ImageUpload
+                    value={editingChar?.image || ''}
+                    onChange={(url) => updateField('image', url)}
+                    onRemove={() => updateField('image', '')}
+                    size="md"
+                    label="Ajouter une photo"
+                  />
                 </div>
               </TabsContent>
 

@@ -53,6 +53,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useStudioStore } from '@/lib/store'
 import type { Prop } from '@/lib/store'
+import ImageUpload from '@/components/studio/ImageUpload'
+import { Card } from '@/components/ui/card'
 
 const PROP_CATEGORIES = [
   'Arme',
@@ -103,6 +105,7 @@ const EMPTY_PROP = {
   owner: '',
   status: 'available',
   basePrompt: '',
+  image: '',
 }
 
 export default function PropsPanel() {
@@ -155,6 +158,7 @@ export default function PropsPanel() {
       owner: prop.owner,
       status: prop.status,
       basePrompt: prop.basePrompt,
+      image: prop.image,
     })
     setDialogOpen(true)
   }
@@ -278,72 +282,61 @@ export default function PropsPanel() {
         </div>
       )}
 
-      {/* Table */}
+      {/* Card Grid */}
       {!loading && filteredProps.length > 0 && (
-        <div className="rounded-lg border overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="min-w-[160px]">Nom</TableHead>
-                <TableHead className="min-w-[120px]">Catégorie</TableHead>
-                <TableHead className="min-w-[120px]">Propriétaire</TableHead>
-                <TableHead className="min-w-[120px]">Statut</TableHead>
-                <TableHead className="w-[60px] text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredProps.map((prop) => {
-                const statusCfg = STATUS_CONFIG[prop.status] || STATUS_CONFIG.available
-                return (
-                  <TableRow key={prop.id} className="cursor-pointer" onClick={() => openEdit(prop)}>
-                    <TableCell className="font-medium">{prop.name}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary" className="gap-1">
-                        {CATEGORY_ICONS[prop.category]}
-                        {prop.category}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {prop.owner || '—'}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary" className={statusCfg.className}>
-                        {statusCfg.label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 w-8 p-0"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <MoreHorizontal className="size-4" />
-                            <span className="sr-only">Actions</span>
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={(e) => { e.stopPropagation(); openEdit(prop) }}>
-                            <Pencil className="size-4 mr-2" />
-                            Modifier
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className="text-destructive focus:text-destructive"
-                            onClick={(e) => { e.stopPropagation(); handleDelete(prop.id) }}
-                          >
-                            <Trash2 className="size-4 mr-2" />
-                            Supprimer
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredProps.map((prop) => {
+            const statusCfg = STATUS_CONFIG[prop.status] || STATUS_CONFIG.available
+            return (
+              <Card
+                key={prop.id}
+                className="group cursor-pointer hover:shadow-md transition-shadow p-0 overflow-hidden"
+                onClick={() => openEdit(prop)}
+              >
+                {/* Image */}
+                <div className="relative">
+                  <ImageUpload
+                    value={prop.image || ''}
+                    onChange={(url) => {
+                      fetch(`/api/props/${prop.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...prop, image: url }) }).then(() => fetchProps()).catch(() => toast.error('Erreur sauvegarde image'))
+                    }}
+                    onRemove={() => {
+                      fetch(`/api/props/${prop.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...prop, image: '' }) }).then(() => fetchProps()).catch(() => toast.error('Erreur suppression image'))
+                    }}
+                    size="lg"
+                    aspectClass="aspect-video"
+                    label="Ajouter une photo du prop"
+                  />
+                </div>
+                <div className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-semibold text-base leading-tight line-clamp-1">{prop.name}</h3>
+                    <Badge variant="secondary" className={statusCfg.className}>
+                      {statusCfg.label}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="secondary" className="gap-1 text-xs">
+                      {CATEGORY_ICONS[prop.category]}
+                      {prop.category}
+                    </Badge>
+                    {prop.owner && <span className="text-xs text-muted-foreground">par {prop.owner}</span>}
+                  </div>
+                  {prop.description && (
+                    <p className="text-sm text-muted-foreground line-clamp-2">{prop.description}</p>
+                  )}
+                  <div className="flex items-center gap-1 pt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={(e) => { e.stopPropagation(); openEdit(prop) }}>
+                      <Pencil className="size-3 mr-1" /> Modifier
+                    </Button>
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive hover:text-destructive" onClick={(e) => { e.stopPropagation(); handleDelete(prop.id) }}>
+                      <Trash2 className="size-3 mr-1" /> Supprimer
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            )
+          })}
         </div>
       )}
 
@@ -362,6 +355,18 @@ export default function PropsPanel() {
           </DialogHeader>
 
           <div className="grid gap-4 py-2">
+            {/* Image upload */}
+            <div className="space-y-2">
+              <Label>Photo du prop</Label>
+              <ImageUpload
+                value={formData.image}
+                onChange={(url) => setFormData((p) => ({ ...p, image: url }))}
+                onRemove={() => setFormData((p) => ({ ...p, image: '' }))}
+                size="lg"
+                aspectClass="aspect-video"
+                label="Ajouter une photo du prop"
+              />
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="prop-name">Nom *</Label>

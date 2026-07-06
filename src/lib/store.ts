@@ -28,19 +28,19 @@ export interface Character {
   id: string; projectId: string; name: string; role: string; age: number;
   gender: string; appearance: string; height: string; style: string;
   personality: string; backstory: string; voice: string; basePrompt: string;
-  currentState: string; createdAt: string; updatedAt: string;
+  currentState: string; image: string; createdAt: string; updatedAt: string;
 }
 
 export interface Location {
   id: string; projectId: string; name: string; type: string;
   description: string; atmosphere: string; lighting: string;
-  props: string; basePrompt: string; createdAt: string; updatedAt: string;
+  props: string; basePrompt: string; image: string; createdAt: string; updatedAt: string;
 }
 
 export interface Prop {
   id: string; projectId: string; name: string; category: string;
   description: string; appearance: string; owner: string;
-  status: string; basePrompt: string; createdAt: string; updatedAt: string;
+  status: string; basePrompt: string; image: string; createdAt: string; updatedAt: string;
 }
 
 export interface ContinuityEntry {

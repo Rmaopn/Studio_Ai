@@ -37,6 +37,7 @@ import {
 } from '@/components/ui/select'
 import { useStudioStore } from '@/lib/store'
 import type { Location } from '@/lib/store'
+import ImageUpload from '@/components/studio/ImageUpload'
 
 const LOCATION_TYPES = ['Intérieur', 'Extérieur', 'Mixte'] as const
 
@@ -60,6 +61,7 @@ const EMPTY_LOCATION = {
   lighting: '',
   props: '',
   basePrompt: '',
+  image: '',
 }
 
 export default function LocationsPanel() {
@@ -113,6 +115,7 @@ export default function LocationsPanel() {
       lighting: loc.lighting,
       props: loc.props,
       basePrompt: loc.basePrompt,
+      image: loc.image,
     })
     setDialogOpen(true)
   }
@@ -284,9 +287,24 @@ Réponds uniquement avec le JSON, sans markdown ni backticks.`,
           {filteredLocations.map((loc) => (
             <Card
               key={loc.id}
-              className="group cursor-pointer hover:shadow-md transition-shadow py-4 gap-4"
+              className="group cursor-pointer hover:shadow-md transition-shadow p-0 overflow-hidden"
               onClick={() => openEdit(loc)}
             >
+              {/* Image area */}
+              <div className="relative">
+                <ImageUpload
+                  value={loc.image || ''}
+                  onChange={(url) => {
+                    fetch(`/api/locations/${loc.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...loc, image: url }) }).then(() => fetchLocations()).catch(() => toast.error('Erreur sauvegarde image'))
+                  }}
+                  onRemove={() => {
+                    fetch(`/api/locations/${loc.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...loc, image: '' }) }).then(() => fetchLocations()).catch(() => toast.error('Erreur suppression image'))
+                  }}
+                  size="lg"
+                  aspectClass="aspect-video"
+                  label="Ajouter une photo du lieu"
+                />
+              </div>
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="font-semibold text-base leading-tight line-clamp-1">
@@ -304,7 +322,7 @@ Réponds uniquement avec le JSON, sans markdown ni backticks.`,
                 </div>
 
                 {loc.description && (
-                  <p className="text-sm text-muted-foreground line-clamp-3">
+                  <p className="text-sm text-muted-foreground line-clamp-2">
                     {loc.description}
                   </p>
                 )}
@@ -363,6 +381,19 @@ Réponds uniquement avec le JSON, sans markdown ni backticks.`,
           </DialogHeader>
 
           <div className="grid gap-4 py-2">
+            {/* Image upload */}
+            <div className="space-y-2">
+              <Label>Photo du lieu</Label>
+              <ImageUpload
+                value={formData.image}
+                onChange={(url) => setFormData((p) => ({ ...p, image: url }))}
+                onRemove={() => setFormData((p) => ({ ...p, image: '' }))}
+                size="lg"
+                aspectClass="aspect-video"
+                label="Ajouter une photo du lieu"
+              />
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="loc-name">Nom *</Label>

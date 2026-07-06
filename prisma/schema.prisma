@@ -96,6 +96,7 @@ model Character {
   voice       String   @default("")
   basePrompt  String   @default("")
   currentState String  @default("")
+  image       String   @default("") // URL or path to character image
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -115,6 +116,7 @@ model Location {
   lighting    String   @default("")
   props       String   @default("[]") // JSON array of prop references
   basePrompt  String   @default("")
+  image       String   @default("") // URL or path to location image
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -133,6 +135,7 @@ model Prop {
   owner       String   @default("") // character name
   status      String   @default("available") // available, in-use, damaged, destroyed
   basePrompt  String   @default("")
+  image       String   @default("") // URL or path to prop image
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
