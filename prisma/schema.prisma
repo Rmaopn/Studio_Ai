@@ -1,0 +1,246 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   @default("film") // film, serie, episode, pilote, court-format
+  status      String   @default("draft") // draft, active, archived, completed
+  themes      String   @default("[]")
+  visualStyle String   @default("")
+  language    String   @default("fr")
+  folderPath  String   @default("")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  scenes      Scene[]
+  characters  Character[]
+  locations   Location[]
+  props       Prop[]
+  agents      Agent[]
+  continuities ContinuityEntry[]
+  workflows   Workflow[]
+  exports     ExportBundle[]
+  logs        LogEntry[]
+
+  @@index([status])
+  @@index([type])
+}
+
+model Scene {
+  id          String   @id @default(cuid())
+  projectId   String
+  sequence    Int      @default(1)
+  sceneNumber String   @default("01")
+  title       String   @default("")
+  description String   @default("")
+  intention   String   @default("") // intention dramatique
+  dialogue    String   @default("")
+  sound       String   @default("")
+  lighting    String   @default("")
+  camera      String   @default("")
+  duration    String   @default("00:00")
+  status      String   @default("draft") // draft, in-progress, reviewed, validated, locked
+  priority    String   @default("medium") // low, medium, high, critical
+  tags        String   @default("[]")
+  episode     Int      @default(1)
+  season      Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  shots       Shot[]
+
+  @@index([projectId])
+  @@index([status])
+  @@index([sequence])
+}
+
+model Shot {
+  id          String   @id @default(cuid())
+  sceneId     String
+  shotNumber  String   @default("1A")
+  description String   @default("")
+  angle       String   @default("") // close-up, medium, wide, etc.
+  movement    String   @default("") // pan, tilt, dolly, static, etc.
+  lens        String   @default("")
+  duration    String   @default("00:00")
+  notes       String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  scene       Scene    @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+
+  @@index([sceneId])
+}
+
+model Character {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  role        String   @default("secondary") // protagonist, antagonist, secondary, extra
+  age         Int      @default(30)
+  gender      String   @default("")
+  appearance  String   @default("")
+  height      String   @default("")
+  style       String   @default("")
+  personality String   @default("")
+  backstory   String   @default("")
+  voice       String   @default("")
+  basePrompt  String   @default("")
+  currentState String  @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([role])
+}
+
+model Location {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  type        String   @default("interieur") // interieur, exterieur, mixte
+  description String   @default("")
+  atmosphere  String   @default("")
+  lighting    String   @default("")
+  props       String   @default("[]") // JSON array of prop references
+  basePrompt  String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model Prop {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  category    String   @default("general") // weapon, vehicle, document, clothing, tech, food, other
+  description String   @default("")
+  appearance  String   @default("")
+  owner       String   @default("") // character name
+  status      String   @default("available") // available, in-use, damaged, destroyed
+  basePrompt  String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([category])
+}
+
+model ContinuityEntry {
+  id          String   @id @default(cuid())
+  projectId   String
+  episode     Int      @default(1)
+  season      Int      @default(1)
+  sceneRef    String   @default("")
+  category    String   @default("general") // character, prop, location, emotion, costume, action, state
+  entry       String   @default("")
+  checked     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([category])
+}
+
+model Agent {
+  id          String   @id @default(cuid())
+  projectId   String?
+  name        String
+  role        String   @default("")
+  mission     String   @default("")
+  context     String   @default("")
+  objectives  String   @default("[]")
+  limits      String   @default("[]")
+  tools       String   @default("[]")
+  memory      String   @default("")
+  outputFormat String  @default("json")
+  language    String   @default("fr")
+  status      String   @default("draft") // draft, active, testing, archived
+  version     Int      @default(1)
+  systemPrompt String  @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+}
+
+model Workflow {
+  id          String   @id @default(cuid())
+  projectId   String?
+  name        String
+  description String   @default("")
+  webhookUrl  String   @default("")
+  payload     String   @default("{}") // JSON template
+  trigger     String   @default("manual") // manual, auto, webhook
+  status      String   @default("draft") // draft, active, testing, archived
+  lastRun     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+}
+
+model ExportBundle {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  type        String   @default("full") // full, scenes, agents, continuity, prompts, assets
+  format      String   @default("json") // json
+  data        String   @default("{}") // JSON content
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model LogEntry {
+  id          String   @id @default(cuid())
+  projectId   String?
+  action      String
+  category    String   @default("system") // system, user, api, import, export, agent
+  level       String   @default("info") // info, warn, error, debug
+  message     String   @default("")
+  metadata    String   @default("{}") // JSON
+  createdAt   DateTime @default(now())
+
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([category])
+  @@index([createdAt])
+}
+
+model Settings {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String   @default("")
+  category    String   @default("general") // general, api, n8n, theme, paths
+  updatedAt   DateTime @updatedAt
+
+  @@index([category])
+}
