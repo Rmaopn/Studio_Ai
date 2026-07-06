@@ -125,15 +125,15 @@
   border: 1px solid oklch(0.28 0.005 260);
 }
 
-/* Glow effects */
-.glow-amber { box-shadow: 0 0 20px oklch(0.78 0.14 75 / 0.15); }
-.glow-cyan { box-shadow: 0 0 20px oklch(0.72 0.14 195 / 0.15); }
+/* Glow effects — uses theme primary */
+.glow-amber { box-shadow: 0 0 20px var(--primary-glow, oklch(0.78 0.14 75 / 0.15)); }
+.glow-cyan { box-shadow: 0 0 20px var(--primary-glow, oklch(0.72 0.14 195 / 0.15)); }
 
 /* Status colors */
 .status-draft { color: oklch(0.6 0.005 260); }
 .status-active { color: oklch(0.72 0.14 195); }
 .status-validated { color: oklch(0.65 0.18 150); }
-.status-locked { color: oklch(0.78 0.14 75); }
+.status-locked { color: var(--primary, oklch(0.78 0.14 75)); }
 .status-archived { color: oklch(0.45 0.005 260); }
 .status-error { color: oklch(0.65 0.22 25); }
 
@@ -147,13 +147,13 @@
   50% { opacity: 0.5; transform: scale(0.85); }
 }
 
-/* Card hover effect */
+/* Card hover effect — uses theme primary */
 .studio-card {
   transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   border: 1px solid oklch(0.28 0.005 260);
 }
 .studio-card:hover {
-  border-color: oklch(0.78 0.14 75 / 0.5);
+  border-color: var(--primary-hover, oklch(0.78 0.14 75 / 0.5));
   transform: translateY(-2px);
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.3);
 }
@@ -165,10 +165,10 @@
 /* Storyboard card aspect */
 .storyboard-card { aspect-ratio: 16/9; }
 
-/* Nav active indicator */
+/* Nav active indicator — uses theme primary */
 .nav-active {
   background: oklch(0.22 0.005 260);
-  border-left: 3px solid oklch(0.78 0.14 75);
+  border-left: 3px solid var(--primary, oklch(0.78 0.14 75));
   color: oklch(0.92 0.005 260);
 }
 

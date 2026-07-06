@@ -20,18 +20,47 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 interface Setting { id: string; key: string; value: string; category: string }
 
 // Apply accent color to CSS custom properties
+// Parse oklch to extract L, C, H for derived colors
+function parseOklch(oklch: string): { l: number; c: number; h: number } {
+  const match = oklch.match(/oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)\)/)
+  if (!match) return { l: 0.78, c: 0.14, h: 75 }
+  return { l: parseFloat(match[1]), c: parseFloat(match[2]), h: parseFloat(match[3]) }
+}
+
 function applyTheme(accentOklch: string) {
   const root = document.documentElement
-  root.style.setProperty('--primary', accentOklch)
-  // Derive ring from primary
-  root.style.setProperty('--ring', accentOklch)
-  // sidebar-primary
-  root.style.setProperty('--sidebar-primary', accentOklch)
-  root.style.setProperty('--sidebar-ring', accentOklch)
-  // Update the logo gradient — keep the second stop as cyan for contrast
+  const { l, c, h } = parseOklch(accentOklch)
+  
+  // Primary colors
+  root.style.setProperty('--primary', `oklch(${l} ${c} ${h})`)
+  root.style.setProperty('--primary-foreground', `oklch(${Math.min(l - 0.55, 0.15)} 0.02 ${h})`)
+  
+  // Ring & sidebar
+  root.style.setProperty('--ring', `oklch(${l} ${c} ${h})`)
+  root.style.setProperty('--sidebar-primary', `oklch(${l} ${c} ${h})`)
+  root.style.setProperty('--sidebar-ring', `oklch(${l} ${c} ${h})`)
+  root.style.setProperty('--sidebar-primary-foreground', `oklch(${Math.min(l - 0.55, 0.15)} 0.02 ${h})`)
+  
+  // Accent (slightly different hue for secondary highlights)
+  const accentH = (h + 120) % 360
+  root.style.setProperty('--accent', `oklch(0.22 0.04 ${accentH})`)
+  root.style.setProperty('--accent-foreground', `oklch(0.85 0.02 ${accentH})`)
+  
+  // Chart colors
+  root.style.setProperty('--chart-1', `oklch(${l} ${c} ${h})`)
+  root.style.setProperty('--chart-2', `oklch(${l} ${c} ${(h + 60) % 360})`)
+  root.style.setProperty('--chart-3', `oklch(${l} ${c} ${(h + 120) % 360})`)
+  root.style.setProperty('--chart-4', `oklch(${l} ${c} ${(h + 200) % 360})`)
+  root.style.setProperty('--chart-5', `oklch(${l} ${c} ${(h + 280) % 360})`)
+  
+  // Dynamic border highlight on hover
+  root.style.setProperty('--primary-hover', `oklch(${l} ${c} ${h} / 0.5)`)
+  root.style.setProperty('--primary-glow', `oklch(${l} ${c} ${h} / 0.15)`)
+  
+  // Update the logo gradient
   const logoEl = document.querySelector('[data-logo-gradient]')
   if (logoEl) {
-    (logoEl as HTMLElement).style.background = `linear-gradient(to right, ${accentOklch}, oklch(0.72 0.14 195))`
+    (logoEl as HTMLElement).style.background = `linear-gradient(to right, oklch(${l} ${c} ${h}), oklch(0.72 0.14 195))`
   }
 }
 
@@ -352,32 +381,37 @@ export default function SettingsPanel() {
             Couleur d&apos;accent personnalisée
             <Zap className="size-3.5 text-amber-400" />
           </Label>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <div className="flex gap-2">
               {[
-                { color: 'bg-amber-500', value: 'oklch(0.78 0.14 75)' },
-                { color: 'bg-cyan-500', value: 'oklch(0.72 0.14 195)' },
-                { color: 'bg-purple-500', value: 'oklch(0.7 0.15 300)' },
-                { color: 'bg-emerald-500', value: 'oklch(0.65 0.18 150)' },
-                { color: 'bg-rose-500', value: 'oklch(0.7 0.15 10)' },
-                { color: 'bg-blue-500', value: 'oklch(0.65 0.15 260)' },
-                { color: 'bg-orange-500', value: 'oklch(0.75 0.16 55)' },
-                { color: 'bg-lime-400', value: 'oklch(0.8 0.18 130)' },
+                { color: 'bg-amber-500', value: 'oklch(0.78 0.14 75)', name: 'Ambre' },
+                { color: 'bg-cyan-500', value: 'oklch(0.72 0.14 195)', name: 'Cyan' },
+                { color: 'bg-purple-500', value: 'oklch(0.7 0.15 300)', name: 'Violet' },
+                { color: 'bg-emerald-500', value: 'oklch(0.65 0.18 150)', name: 'Émeraude' },
+                { color: 'bg-rose-500', value: 'oklch(0.7 0.15 10)', name: 'Rose' },
+                { color: 'bg-blue-500', value: 'oklch(0.65 0.15 260)', name: 'Bleu' },
+                { color: 'bg-orange-500', value: 'oklch(0.75 0.16 55)', name: 'Orange' },
+                { color: 'bg-lime-400', value: 'oklch(0.8 0.18 130)', name: 'Lime' },
+                { color: 'bg-fuchsia-500', value: 'oklch(0.65 0.22 320)', name: 'Fuchsia' },
+                { color: 'bg-teal-400', value: 'oklch(0.75 0.14 175)', name: 'Turquoise' },
+                { color: 'bg-yellow-400', value: 'oklch(0.85 0.16 85)', name: 'Jaune' },
+                { color: 'bg-sky-400', value: 'oklch(0.8 0.12 220)', name: 'Ciel' },
               ].map(c => (
                 <button
                   key={c.color}
                   onClick={() => {
                     set('theme_accent', c.value, 'theme')
+                    set('theme_preset', 'custom', 'theme')
                     applyTheme(c.value)
                   }}
                   className={cn(
                     'w-7 h-7 rounded-full transition-all hover:scale-110',
                     c.color,
                     get('theme_accent', 'oklch(0.78 0.14 75)') === c.value
-                      ? 'ring-2 ring-offset-2 ring-offset-background scale-110'
+                      ? 'ring-2 ring-offset-2 ring-offset-background scale-110 ring-white/50'
                       : 'opacity-60 hover:opacity-100'
                   )}
-                  title={c.color.split('-')[1]}
+                  title={c.name}
                 />
               ))}
             </div>
@@ -406,6 +440,43 @@ export default function SettingsPanel() {
               document.documentElement.classList.toggle('theme-compact', v)
             }}
           />
+        </div>
+
+        {/* Reset theme */}
+        <div className="flex items-center justify-between pt-2 border-t border-border">
+          <div>
+            <p className="text-sm font-medium">Réinitialiser le thème</p>
+            <p className="text-xs text-muted-foreground">Revient au thème par défaut (Noir & Ambre).</p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const defaultAccent = 'oklch(0.78 0.14 75)'
+              set('theme_preset', 'noir-amber', 'theme')
+              set('theme_accent', defaultAccent, 'theme')
+              set('theme_compact', 'false', 'theme')
+              applyTheme(defaultAccent)
+              document.documentElement.classList.remove('theme-compact')
+              toast.success('Thème réinitialisé')
+            }}
+          >
+            <Palette className="size-3.5 mr-1" />
+            Réinitialiser
+          </Button>
+        </div>
+
+        {/* Live preview strip */}
+        <div className="space-y-2">
+          <Label className="text-xs text-muted-foreground">Aperçu en direct</Label>
+          <div className="flex gap-2 items-center">
+            <div className="h-8 flex-1 rounded-lg bg-primary" />
+            <div className="h-8 flex-1 rounded-lg bg-primary/60" />
+            <div className="h-8 flex-1 rounded-lg bg-primary/30" />
+            <div className="h-8 w-8 rounded-full bg-primary" />
+            <div className="h-8 w-8 rounded-full border-2 border-primary" />
+            <Badge className="bg-primary text-primary-foreground">Texte</Badge>
+          </div>
         </div>
       </Card>
 
