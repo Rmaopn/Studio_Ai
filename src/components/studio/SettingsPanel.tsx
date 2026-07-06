@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 import {
-  Settings, Key, Link, FolderOpen, Palette, Info, Save, TestTube, Eye, EyeOff, Trash2, Shield, Database
+  Settings, Key, Link, FolderOpen, Palette, Info, Save, TestTube, Eye, EyeOff, Trash2, Shield, Database, CheckCircle, XCircle, Loader2, Zap
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -22,8 +23,8 @@ export default function SettingsPanel() {
   const [settings, setSettings] = useState<Setting[]>([])
   const [loading, setLoading] = useState(true)
   const [showApiKey, setShowApiKey] = useState(false)
-  const [testResult, setTestResult] = useState<string | null>(null)
-  const [testing, setTesting] = useState(false)
+  const [mistralTest, setMistralTest] = useState<{ status: 'idle' | 'loading' | 'success' | 'error'; message: string; model?: string }>({ status: 'idle', message: '' })
+  const [n8nTest, setN8nTest] = useState<{ status: 'idle' | 'loading' | 'success' | 'error'; message: string }>({ status: 'idle', message: '' })
 
   const get = (key: string, fallback: string = ''): string => {
     const s = settings.find(s => s.key === key)
@@ -56,22 +57,39 @@ export default function SettingsPanel() {
   useEffect(() => { fetchSettings() }, [fetchSettings])
 
   const testMistral = async () => {
-    setTesting(true); setTestResult(null)
+    setMistralTest({ status: 'loading', message: 'Connexion en cours...' })
     try {
-      const res = await fetch('/api/mistral', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: 'Réponds simplement "Connexion OK" en français.' }),
-      })
-      if (res.ok) {
-        const data = await res.json()
-        setTestResult(data.content || 'Réponse reçue')
-        toast.success('Connexion Mistral réussie')
+      const res = await fetch('/api/mistral', { method: 'GET' })
+      const data = await res.json()
+      if (data.valid) {
+        setMistralTest({ status: 'success', message: data.response || 'Connexion OK', model: data.model })
+        toast.success(`Mistral connecté — Modèle : ${data.model || 'inconnu'}`)
       } else {
-        setTestResult('Erreur : vérifiez votre clé API')
-        toast.error('Échec de la connexion Mistral')
+        setMistralTest({ status: 'error', message: data.error || 'Échec de la connexion' })
+        toast.error('Échec connexion Mistral : ' + (data.error || 'inconnu'))
       }
-    } catch { setTestResult('Erreur réseau'); toast.error('Erreur réseau') }
-    finally { setTesting(false) }
+    } catch {
+      setMistralTest({ status: 'error', message: 'Erreur réseau — impossible de joindre le serveur' })
+      toast.error('Erreur réseau Mistral')
+    }
+  }
+
+  const testN8n = async () => {
+    setN8nTest({ status: 'loading', message: 'Test de connexion n8n...' })
+    try {
+      const res = await fetch('/api/n8n', { method: 'GET' })
+      const data = await res.json()
+      if (data.connected) {
+        setN8nTest({ status: 'success', message: `Instance n8n détectée — ${data.url} (${data.status})${data.note ? ' — ' + data.note : ''}` })
+        toast.success('n8n connecté avec succès')
+      } else {
+        setN8nTest({ status: 'error', message: data.error || 'Instance n8n introuvable' })
+        toast.error('n8n non détecté : ' + (data.error || 'vérifiez l\'URL'))
+      }
+    } catch {
+      setN8nTest({ status: 'error', message: 'Erreur réseau — impossible de tester la connexion n8n' })
+      toast.error('Erreur réseau n8n')
+    }
   }
 
   return (
@@ -104,14 +122,33 @@ export default function SettingsPanel() {
                 {showApiKey ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
               </Button>
             </div>
-            <Button variant="outline" size="sm" onClick={testMistral} disabled={testing}>
-              {testing ? 'Test...' : <><TestTube className="size-3.5 mr-1" /> Tester</>}
+            <Button variant="outline" size="sm" onClick={testMistral} disabled={mistralTest.status === 'loading' || !get('mistral_api_key')}>
+              {mistralTest.status === 'loading' ? <><Loader2 className="size-3.5 mr-1 animate-spin" /> Test...</> : <><TestTube className="size-3.5 mr-1" /> Tester</>}
             </Button>
           </div>
 
-          {testResult && (
-            <div className="p-3 rounded-lg bg-black/30 border border-border">
-              <p className="text-xs font-mono text-emerald-400">{testResult}</p>
+          {mistralTest.status !== 'idle' && (
+            <div className={cn(
+              'p-3 rounded-lg border flex items-start gap-2',
+              mistralTest.status === 'success' && 'bg-emerald-950/40 border-emerald-800/50',
+              mistralTest.status === 'error' && 'bg-red-950/40 border-red-800/50',
+              mistralTest.status === 'loading' && 'bg-amber-950/40 border-amber-800/50',
+            )}>
+              {mistralTest.status === 'success' && <CheckCircle className="size-4 text-emerald-400 shrink-0 mt-0.5" />}
+              {mistralTest.status === 'error' && <XCircle className="size-4 text-red-400 shrink-0 mt-0.5" />}
+              {mistralTest.status === 'loading' && <Loader2 className="size-4 text-amber-400 shrink-0 mt-0.5 animate-spin" />}
+              <div className="min-w-0">
+                <p className={cn(
+                  'text-xs font-medium',
+                  mistralTest.status === 'success' && 'text-emerald-300',
+                  mistralTest.status === 'error' && 'text-red-300',
+                  mistralTest.status === 'loading' && 'text-amber-300',
+                )}>
+                  {mistralTest.status === 'success' ? 'Connexion réussie' : mistralTest.status === 'error' ? 'Échec' : 'Test en cours...'}
+                  {mistralTest.model && <span className="ml-2 text-muted-foreground">Modèle : {mistralTest.model}</span>}
+                </p>
+                {mistralTest.message && <p className="text-xs text-muted-foreground mt-1 break-all">{mistralTest.message}</p>}
+              </div>
             </div>
           )}
 
@@ -158,10 +195,35 @@ export default function SettingsPanel() {
               onChange={e => set('n8n_base_url', e.target.value, 'n8n')}
               placeholder="http://localhost:5678"
             />
-            <Button variant="outline" size="sm" onClick={() => toast.info('Test de connexion n8n (fonctionnel avec une instance n8n locale)')}>
-              <TestTube className="size-3.5 mr-1" /> Tester
+            <Button variant="outline" size="sm" onClick={testN8n} disabled={n8nTest.status === 'loading'}>
+              {n8nTest.status === 'loading' ? <><Loader2 className="size-3.5 mr-1 animate-spin" /> Test...</> : <><TestTube className="size-3.5 mr-1" /> Tester</>}
             </Button>
           </div>
+
+          {n8nTest.status !== 'idle' && (
+            <div className={cn(
+              'p-3 rounded-lg border flex items-start gap-2',
+              n8nTest.status === 'success' && 'bg-emerald-950/40 border-emerald-800/50',
+              n8nTest.status === 'error' && 'bg-red-950/40 border-red-800/50',
+              n8nTest.status === 'loading' && 'bg-amber-950/40 border-amber-800/50',
+            )}>
+              {n8nTest.status === 'success' && <CheckCircle className="size-4 text-emerald-400 shrink-0 mt-0.5" />}
+              {n8nTest.status === 'error' && <XCircle className="size-4 text-red-400 shrink-0 mt-0.5" />}
+              {n8nTest.status === 'loading' && <Loader2 className="size-4 text-amber-400 shrink-0 mt-0.5 animate-spin" />}
+              <div className="min-w-0">
+                <p className={cn(
+                  'text-xs font-medium',
+                  n8nTest.status === 'success' && 'text-emerald-300',
+                  n8nTest.status === 'error' && 'text-red-300',
+                  n8nTest.status === 'loading' && 'text-amber-300',
+                )}>
+                  {n8nTest.status === 'success' ? 'Instance n8n détectée' : n8nTest.status === 'error' ? 'Instance n8n introuvable' : 'Test en cours...'}
+                </p>
+                {n8nTest.message && <p className="text-xs text-muted-foreground mt-1 break-all">{n8nTest.message}</p>}
+              </div>
+            </div>
+          )}
+
           <div>
             <Label>Timeout par défaut (secondes)</Label>
             <Input

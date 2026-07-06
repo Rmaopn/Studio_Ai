@@ -40,7 +40,11 @@ const PRIORITY_COLORS: Record<string, string> = {
   low: 'border-l-zinc-500', medium: 'border-l-amber-500', high: 'border-l-orange-500', critical: 'border-l-red-500',
 }
 
-const VIEW_ICONS = { grid: LayoutGrid, list: List, sequence: Layers, scene: FileText, shot: Camera, pipeline: Kanban }
+const VIEW_ICONS: Record<string, React.ElementType> = { grid: LayoutGrid, list: List, sequence: Layers, scene: FileText, shot: Camera, pipeline: Kanban }
+
+const VIEW_LABELS: Record<string, string> = {
+  grid: 'Grille', list: 'Liste', sequence: 'Séquence', scene: 'Scène', shot: 'Plan', pipeline: 'Pipeline',
+}
 
 const emptyScene = (seq: number): Partial<Scene> => ({
   sequence: seq, sceneNumber: String(seq).padStart(2, '0'), title: '', description: '',
@@ -157,10 +161,11 @@ export default function StoryboardPanel() {
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2 p-3 bg-card rounded-xl border border-border">
         <div className="flex items-center bg-background rounded-lg p-0.5">
-          {(Object.entries(VIEW_ICONS) as [string, any][]).map(([key, Icon]) => (
-            <Button key={key} variant={selectedView === key ? 'secondary' : 'ghost'} size="sm" className="h-7 px-2"
-              onClick={() => setSelectedView(key)} title={key.charAt(0).toUpperCase() + key.slice(1)}>
+          {(Object.entries(VIEW_ICONS)).map(([key, Icon]) => (
+            <Button key={key} variant={selectedView === key ? 'secondary' : 'ghost'} size="sm" className="h-7 px-2.5 gap-1.5"
+              onClick={() => setSelectedView(key)} title={VIEW_LABELS[key]}>
               <Icon className="size-3.5" />
+              <span className="hidden lg:inline text-[11px]">{VIEW_LABELS[key]}</span>
             </Button>
           ))}
         </div>

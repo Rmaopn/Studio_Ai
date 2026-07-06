@@ -275,16 +275,45 @@ function Sidebar() {
     return localStorage.getItem('mistral_api_key') ?? ''
   })
   const [apiSaved, setApiSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   // Collapse on mobile
   useEffect(() => {
     if (isMobile && !sidebarCollapsed) toggleSidebar()
   }, [isMobile, sidebarCollapsed, toggleSidebar])
 
-  const handleSaveApiKey = useCallback(() => {
+  // Load key from DB settings on mount
+  useEffect(() => {
+    async function loadKeyFromDB() {
+      try {
+        const res = await fetch('/api/settings?category=api')
+        if (res.ok) {
+          const settings: { key: string; value: string }[] = await res.json()
+          const mistralKey = settings.find(s => s.key === 'mistral_api_key')
+          if (mistralKey?.value) {
+            setApiKey(mistralKey.value)
+            localStorage.setItem('mistral_api_key', mistralKey.value)
+          }
+        }
+      } catch { /* silent */ }
+    }
+    loadKeyFromDB()
+  }, [])
+
+  const handleSaveApiKey = useCallback(async () => {
     if (apiKey.trim()) {
+      setSaving(true)
       localStorage.setItem('mistral_api_key', apiKey.trim())
+      // Also sync to DB so the API routes can use it
+      try {
+        await fetch('/api/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: 'mistral_api_key', value: apiKey.trim(), category: 'api' }),
+        })
+      } catch { /* silent — localStorage is the primary store for sidebar */ }
       setApiSaved(true)
+      setSaving(false)
       setTimeout(() => setApiSaved(false), 2000)
     }
   }, [apiKey])
@@ -384,13 +413,14 @@ function Sidebar() {
               size="icon"
               className="h-7 w-7 shrink-0"
               onClick={handleSaveApiKey}
+              disabled={saving}
               aria-label="Save API key"
             >
-              <Save className={cn('size-3.5', apiSaved && 'text-green-400')} />
+              <Save className={cn('size-3.5', apiSaved && 'text-green-400', saving && 'animate-pulse')} />
             </Button>
           </div>
           {apiSaved && (
-            <p className="text-[10px] text-green-400">Key saved to local storage</p>
+            <p className="text-[10px] text-green-400">Clé synchronisée (localStorage + DB)</p>
           )}
         </div>
       )}

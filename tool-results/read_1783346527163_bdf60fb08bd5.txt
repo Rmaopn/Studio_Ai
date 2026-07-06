@@ -1,0 +1,758 @@
+     1→'use client'
+     2→
+     3→import { useState, useEffect, useCallback } from 'react'
+     4→import { toast } from 'sonner'
+     5→import { useStudioStore, type Workflow } from '@/lib/store'
+     6→
+     7→import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+     8→import { Badge } from '@/components/ui/badge'
+     9→import { Button } from '@/components/ui/button'
+    10→import {
+    11→  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter
+    12→} from '@/components/ui/dialog'
+    13→import {
+    14→  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+    15→  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
+    16→} from '@/components/ui/alert-dialog'
+    17→import { Input } from '@/components/ui/input'
+    18→import { Textarea } from '@/components/ui/textarea'
+    19→import { Label } from '@/components/ui/label'
+    20→import { Separator } from '@/components/ui/separator'
+    21→import {
+    22→  Select, SelectContent, SelectItem, SelectTrigger, SelectValue
+    23→} from '@/components/ui/select'
+    24→import { ScrollArea } from '@/components/ui/scroll-area'
+    25→
+    26→import {
+    27→  Plus, Play, Copy, Trash2, Settings, Workflow, TestTube,
+    28→  Webhook, Link, CheckCircle, XCircle, Save, Send, Zap, Pencil
+    29→} from 'lucide-react'
+    30→
+    31→const TRIGGER_LABELS: Record<string, string> = {
+    32→  manual: 'Manuel',
+    33→  auto: 'Automatique',
+    34→  webhook: 'Webhook',
+    35→}
+    36→
+    37→const TRIGGER_COLORS: Record<string, string> = {
+    38→  manual: 'text-zinc-600 border-zinc-300',
+    39→  auto: 'text-emerald-600 border-emerald-300',
+    40→  webhook: 'text-violet-600 border-violet-300',
+    41→}
+    42→
+    43→const STATUS_COLORS: Record<string, string> = {
+    44→  draft: 'bg-zinc-400',
+    45→  active: 'bg-green-500',
+    46→  testing: 'bg-amber-500',
+    47→  archived: 'bg-red-500',
+    48→}
+    49→
+    50→const STATUS_LABELS: Record<string, string> = {
+    51→  draft: 'Brouillon',
+    52→  active: 'Actif',
+    53→  testing: 'Test',
+    54→  archived: 'Archivé',
+    55→}
+    56→
+    57→const STATUS_BADGE_VARIANT: Record<string, 'default' | 'secondary' | 'outline' | 'destructive'> = {
+    58→  draft: 'secondary',
+    59→  active: 'default',
+    60→  testing: 'outline',
+    61→  archived: 'destructive',
+    62→}
+    63→
+    64→const emptyWorkflow: Omit<Workflow, 'id' | 'createdAt' | 'updatedAt'> & { id?: string } = {
+    65→  id: undefined,
+    66→  projectId: null,
+    67→  name: '',
+    68→  description: '',
+    69→  webhookUrl: '',
+    70→  payload: '{\n  \n}',
+    71→  trigger: 'manual',
+    72→  status: 'draft',
+    73→  lastRun: null,
+    74→}
+    75→
+    76→export default function WorkflowsPanel() {
+    77→  const { activeProjectId } = useStudioStore()
+    78→
+    79→  // State
+    80→  const [workflows, setWorkflows] = useState<Workflow[]>([])
+    81→  const [loading, setLoading] = useState(true)
+    82→  const [editorOpen, setEditorOpen] = useState(false)
+    83→  const [editingWorkflow, setEditingWorkflow] = useState<(typeof emptyWorkflow)>({ ...emptyWorkflow })
+    84→  const [isNew, setIsNew] = useState(true)
+    85→  const [deleteId, setDeleteId] = useState<string | null>(null)
+    86→
+    87→  // Connection
+    88→  const [n8nConnected, setN8nConnected] = useState(false)
+    89→  const [n8nBaseUrl, setN8nBaseUrl] = useState('')
+    90→  const [connectionLoading, setConnectionLoading] = useState(false)
+    91→
+    92→  // Webhook test
+    93→  const [webhookTestLoading, setWebhookTestLoading] = useState(false)
+    94→  const [webhookTestResponse, setWebhookTestResponse] = useState('')
+    95→  const [webhookTestSuccess, setWebhookTestSuccess] = useState<boolean | null>(null)
+    96→
+    97→  // Connection test
+    98→  const [connTestLoading, setConnTestLoading] = useState(false)
+    99→  const [connTestResult, setConnTestResult] = useState<{ success: boolean; message: string } | null>(null)
+   100→
+   101→  // Execute workflow
+   102→  const [executingId, setExecutingId] = useState<string | null>(null)
+   103→
+   104→  // Fetch n8n settings
+   105→  const fetchN8nSettings = useCallback(async () => {
+   106→    try {
+   107→      const res = await fetch('/api/settings?category=n8n')
+   108→      if (res.ok) {
+   109→        const data = await res.json()
+   110→        const settings = Array.isArray(data) ? data : data.settings || data
+   111→        const n8nSetting = settings.find?.(
+   112→          (s: { key?: string; category?: string; name?: string }) =>
+   113→            s.key === 'n8n_base_url' || s.name === 'n8n_base_url' || s.category === 'n8n'
+   114→        )
+   115→        if (n8nSetting) {
+   116→          const url = n8nSetting.value || n8nSetting.url || ''
+   117→          setN8nBaseUrl(url)
+   118→          setN8nConnected(!!url)
+   119→        }
+   120→      }
+   121→    } catch {
+   122→      // silently fail — connection status stays false
+   123→    }
+   124→  }, [])
+   125→
+   126→  // Fetch workflows
+   127→  const fetchWorkflows = useCallback(async () => {
+   128→    try {
+   129→      setLoading(true)
+   130→      const query = activeProjectId ? `?projectId=${activeProjectId}` : ''
+   131→      const res = await fetch(`/api/workflows${query}`)
+   132→      if (!res.ok) throw new Error('Failed to fetch workflows')
+   133→      const data = await res.json()
+   134→      setWorkflows(Array.isArray(data) ? data : data.workflows || [])
+   135→    } catch {
+   136→      toast.error('Erreur lors du chargement des workflows')
+   137→    } finally {
+   138→      setLoading(false)
+   139→    }
+   140→  }, [activeProjectId])
+   141→
+   142→  useEffect(() => {
+   143→    fetchN8nSettings()
+   144→    fetchWorkflows()
+   145→  }, [fetchN8nSettings, fetchWorkflows])
+   146→
+   147→  // --- Helpers ---
+   148→
+   149→  function updateField<K extends keyof typeof editingWorkflow>(key: K, value: (typeof editingWorkflow)[K]) {
+   150→    setEditingWorkflow((prev) => ({ ...prev, [key]: value }))
+   151→  }
+   152→
+   153→  function copyToClipboard(text: string) {
+   154→    navigator.clipboard.writeText(text)
+   155→    toast.success('Copié dans le presse-papiers')
+   156→  }
+   157→
+   158→  function truncateUrl(url: string, maxLen = 40) {
+   159→    if (url.length <= maxLen) return url
+   160→    return url.slice(0, maxLen) + '...'
+   161→  }
+   162→
+   163→  function formatDate(dateStr: string | null) {
+   164→    if (!dateStr) return 'Jamais'
+   165→    try {
+   166→      return new Date(dateStr).toLocaleDateString('fr-FR', {
+   167→        day: '2-digit',
+   168→        month: '2-digit',
+   169→        year: 'numeric',
+   170→        hour: '2-digit',
+   171→        minute: '2-digit',
+   172→      })
+   173→    } catch {
+   174→      return dateStr
+   175→    }
+   176→  }
+   177→
+   178→  function validateJSON(str: string): boolean {
+   179→    try {
+   180→      JSON.parse(str)
+   181→      return true
+   182→    } catch {
+   183→      return false
+   184→    }
+   185→  }
+   186→
+   187→  // --- CRUD ---
+   188→
+   189→  function handleNew() {
+   190→    setIsNew(true)
+   191→    setEditingWorkflow({ ...emptyWorkflow, projectId: activeProjectId })
+   192→    setWebhookTestResponse('')
+   193→    setWebhookTestSuccess(null)
+   194→    setEditorOpen(true)
+   195→  }
+   196→
+   197→  function handleEdit(wf: Workflow) {
+   198→    setIsNew(false)
+   199→    setEditingWorkflow({ ...wf })
+   200→    setWebhookTestResponse('')
+   201→    setWebhookTestSuccess(null)
+   202→    setEditorOpen(true)
+   203→  }
+   204→
+   205→  async function handleSave() {
+   206→    if (!validateJSON(editingWorkflow.payload)) {
+   207→      toast.error('Le payload doit être un JSON valide')
+   208→      return
+   209→    }
+   210→    try {
+   211→      if (isNew) {
+   212→        const res = await fetch('/api/workflows', {
+   213→          method: 'POST',
+   214→          headers: { 'Content-Type': 'application/json' },
+   215→          body: JSON.stringify(editingWorkflow),
+   216→        })
+   217→        if (!res.ok) throw new Error('Failed to create workflow')
+   218→        toast.success('Workflow créé avec succès')
+   219→      } else {
+   220→        const res = await fetch(`/api/workflows/${editingWorkflow.id}`, {
+   221→          method: 'PUT',
+   222→          headers: { 'Content-Type': 'application/json' },
+   223→          body: JSON.stringify(editingWorkflow),
+   224→        })
+   225→        if (!res.ok) throw new Error('Failed to update workflow')
+   226→        toast.success('Workflow mis à jour')
+   227→      }
+   228→      setEditorOpen(false)
+   229→      fetchWorkflows()
+   230→    } catch {
+   231→      toast.error('Erreur lors de la sauvegarde du workflow')
+   232→    }
+   233→  }
+   234→
+   235→  async function handleDelete() {
+   236→    if (!deleteId) return
+   237→    try {
+   238→      const res = await fetch(`/api/workflows/${deleteId}`, { method: 'DELETE' })
+   239→      if (!res.ok) throw new Error('Failed to delete workflow')
+   240→      toast.success('Workflow supprimé')
+   241→      setDeleteId(null)
+   242→      fetchWorkflows()
+   243→    } catch {
+   244→      toast.error('Erreur lors de la suppression du workflow')
+   245→    }
+   246→  }
+   247→
+   248→  // --- Execute Workflow ---
+   249→
+   250→  async function handleExecute(wf: Workflow) {
+   251→    if (!wf.webhookUrl) {
+   252→      toast.error('Ce workflow n\'a pas d\'URL webhook configurée')
+   253→      return
+   254→    }
+   255→    setExecutingId(wf.id)
+   256→    try {
+   257→      const res = await fetch('/api/n8n', {
+   258→        method: 'POST',
+   259→        headers: { 'Content-Type': 'application/json' },
+   260→        body: JSON.stringify({
+   261→          webhookUrl: wf.webhookUrl,
+   262→          payload: wf.payload ? JSON.parse(wf.payload) : {},
+   263→        }),
+   264→      })
+   265→      if (!res.ok) throw new Error('Execution failed')
+   266→      const data = await res.json()
+   267→      toast.success('Workflow exécuté avec succès')
+   268→
+   269→      // Update lastRun locally
+   270→      setWorkflows((prev) =>
+   271→        prev.map((w) => (w.id === wf.id ? { ...w, lastRun: new Date().toISOString() } : w))
+   272→      )
+   273→
+   274→      // Optionally show response
+   275→      if (data.response || data.output) {
+   276→        toast.info(data.response || data.output || 'Exécution terminée', {
+   277→          duration: 5000,
+   278→        })
+   279→      }
+   280→    } catch {
+   281→      toast.error('Erreur lors de l\'exécution du workflow')
+   282→    } finally {
+   283→      setExecutingId(null)
+   284→    }
+   285→  }
+   286→
+   287→  // --- Test Connection ---
+   288→
+   289→  async function handleTestConnection() {
+   290→    setConnTestLoading(true)
+   291→    setConnTestResult(null)
+   292→    try {
+   293→      const res = await fetch('/api/settings', {
+   294→        method: 'PUT',
+   295→        headers: { 'Content-Type': 'application/json' },
+   296→        body: JSON.stringify({
+   297→          category: 'n8n',
+   298→          settings: [{ key: 'n8n_test', action: 'test_connection' }],
+   299→        }),
+   300→      })
+   301→      if (res.ok) {
+   302→        const data = await res.json()
+   303→        setConnTestResult({ success: true, message: 'Connexion n8n établie avec succès' })
+   304→        toast.success('Connexion n8n réussie')
+   305→        setN8nConnected(true)
+   306→      } else {
+   307→        setConnTestResult({ success: false, message: 'Impossible de se connecter au serveur n8n' })
+   308→        toast.error('Connexion n8n échouée')
+   309→        setN8nConnected(false)
+   310→      }
+   311→    } catch {
+   312→      setConnTestResult({ success: false, message: 'Erreur de connexion au serveur' })
+   313→      toast.error('Erreur de connexion')
+   314→      setN8nConnected(false)
+   315→    } finally {
+   316→      setConnTestLoading(false)
+   317→    }
+   318→  }
+   319→
+   320→  // --- Test Webhook ---
+   321→
+   322→  async function handleTestWebhook() {
+   323→    if (!editingWorkflow.webhookUrl) {
+   324→      toast.error('Configurez une URL webhook pour tester')
+   325→      return
+   326→    }
+   327→    if (!validateJSON(editingWorkflow.payload)) {
+   328→      toast.error('Le payload doit être un JSON valide')
+   329→      return
+   330→    }
+   331→    setWebhookTestLoading(true)
+   332→    setWebhookTestResponse('')
+   333→    setWebhookTestSuccess(null)
+   334→    try {
+   335→      const parsedPayload = JSON.parse(editingWorkflow.payload)
+   336→      const res = await fetch('/api/n8n', {
+   337→        method: 'POST',
+   338→        headers: { 'Content-Type': 'application/json' },
+   339→        body: JSON.stringify({
+   340→          webhookUrl: editingWorkflow.webhookUrl,
+   341→          payload: parsedPayload,
+   342→        }),
+   343→      })
+   344→      const data = await res.ok ? await res.json() : null
+   345→      if (res.ok) {
+   346→        setWebhookTestSuccess(true)
+   347→        setWebhookTestResponse(JSON.stringify(data, null, 2) || 'Webhook exécuté avec succès (réponse vide)')
+   348→        toast.success('Webhook testé avec succès')
+   349→      } else {
+   350→        setWebhookTestSuccess(false)
+   351→        setWebhookTestResponse(`Erreur ${res.status}: ${res.statusText}`)
+   352→        toast.error('Échec du test webhook')
+   353→      }
+   354→    } catch (err) {
+   355→      setWebhookTestSuccess(false)
+   356→      setWebhookTestResponse(`Erreur: ${err instanceof Error ? err.message : 'Erreur inconnue'}`)
+   357→      toast.error('Erreur lors du test webhook')
+   358→    } finally {
+   359→      setWebhookTestLoading(false)
+   360→    }
+   361→  }
+   362→
+   363→  // --- Render ---
+   364→
+   365→  return (
+   366→    <div className="space-y-6">
+   367→      {/* Header */}
+   368→      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+   369→        <div className="flex items-center gap-3">
+   370→          <div className="flex items-center justify-center size-10 rounded-lg bg-violet-500/10">
+   371→            <Workflow className="size-5 text-violet-600" />
+   372→          </div>
+   373→          <div>
+   374→            <h2 className="text-xl font-bold tracking-tight">Workflows n8n</h2>
+   375→            <p className="text-sm text-muted-foreground">
+   376→              {workflows.length} workflow{workflows.length > 1 ? 's' : ''} •{' '}
+   377→              {workflows.filter((w) => w.status === 'active').length} actif{workflows.filter((w) => w.status === 'active').length > 1 ? 's' : ''}
+   378→            </p>
+   379→          </div>
+   380→        </div>
+   381→        <div className="flex items-center gap-2">
+   382→          <Button onClick={handleNew}>
+   383→            <Plus className="size-4" />
+   384→            <span className="sm:inline">Nouveau Workflow</span>
+   385→          </Button>
+   386→          <Button
+   387→            variant="outline"
+   388→            onClick={handleTestConnection}
+   389→            disabled={connectionLoading}
+   390→          >
+   391→            {connectionLoading ? (
+   392→              <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+   393→            ) : (
+   394→              <Link className="size-4" />
+   395→            )}
+   396→            <span className="sm:inline">Test Connexion</span>
+   397→          </Button>
+   398→        </div>
+   399→      </div>
+   400→
+   401→      {/* Connection Status Bar */}
+   402→      <div className={`flex items-center gap-3 rounded-lg border px-4 py-3 ${
+   403→        n8nConnected
+   404→          ? 'border-green-200 bg-green-50 text-green-800'
+   405→          : 'border-red-200 bg-red-50 text-red-800'
+   406→      }`}>
+   407→        <span className={`inline-block size-2.5 rounded-full ${n8nConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+   408→        <span className="text-sm font-medium">
+   409→          {n8nConnected ? 'Connecté à n8n' : 'Non connecté à n8n'}
+   410→        </span>
+   411→        {n8nBaseUrl && (
+   412→          <span className="text-xs opacity-70 truncate max-w-xs hidden sm:inline">
+   413→            ({truncateUrl(n8nBaseUrl, 50)})
+   414→          </span>
+   415→        )}
+   416→        {connTestResult && (
+   417→          <span className="ml-auto text-xs flex items-center gap-1">
+   418→            {connTestResult.success ? (
+   419→              <CheckCircle className="size-3.5 text-green-600" />
+   420→            ) : (
+   421→              <XCircle className="size-3.5 text-red-600" />
+   422→            )}
+   423→            {connTestResult.message}
+   424→          </span>
+   425→        )}
+   426→      </div>
+   427→
+   428→      {/* Workflows List */}
+   429→      {loading ? (
+   430→        <div className="space-y-3">
+   431→          {[1, 2, 3].map((i) => (
+   432→            <Card key={i} className="animate-pulse">
+   433→              <CardContent className="p-4">
+   434→                <div className="h-5 bg-muted rounded w-1/3 mb-2" />
+   435→                <div className="h-4 bg-muted rounded w-2/3" />
+   436→              </CardContent>
+   437→            </Card>
+   438→          ))}
+   439→        </div>
+   440→      ) : workflows.length === 0 ? (
+   441→        <Card className="py-12">
+   442→          <CardContent className="flex flex-col items-center justify-center text-center">
+   443→            <Workflow className="size-12 text-muted-foreground/30 mb-4" />
+   444→            <p className="text-lg font-medium text-muted-foreground">Aucun workflow configuré</p>
+   445→            <p className="text-sm text-muted-foreground/70 mt-1">
+   446→              Connectez n8n et créez votre premier workflow automatisé
+   447→            </p>
+   448→            <div className="flex gap-2 mt-4">
+   449→              <Button onClick={handleNew} size="sm">
+   450→                <Plus className="size-4" />
+   451→                Nouveau Workflow
+   452→              </Button>
+   453→              <Button onClick={handleTestConnection} size="sm" variant="outline">
+   454→                <Link className="size-4" />
+   455→                Tester Connexion
+   456→              </Button>
+   457→            </div>
+   458→          </CardContent>
+   459→        </Card>
+   460→      ) : (
+   461→        <div className="space-y-3">
+   462→          {workflows.map((wf) => (
+   463→            <Card key={wf.id} className="hover:shadow-md transition-shadow">
+   464→              <CardContent className="p-4">
+   465→                <div className="flex flex-col gap-3">
+   466→                  {/* Top row */}
+   467→                  <div className="flex items-start justify-between gap-3">
+   468→                    <div className="min-w-0 flex-1">
+   469→                      <div className="flex items-center gap-2 flex-wrap mb-1">
+   470→                        <span className={`inline-block size-2 rounded-full ${STATUS_COLORS[wf.status] || STATUS_COLORS.draft}`} />
+   471→                        <h3 className="font-semibold text-sm">{wf.name}</h3>
+   472→                        <Badge variant={STATUS_BADGE_VARIANT[wf.status] || 'secondary'} className="text-[10px]">
+   473→                          {STATUS_LABELS[wf.status] || wf.status}
+   474→                        </Badge>
+   475→                        <Badge variant="outline" className={`text-[10px] ${TRIGGER_COLORS[wf.trigger] || ''}`}>
+   476→                          <Webhook className="size-2.5 mr-0.5" />
+   477→                          {TRIGGER_LABELS[wf.trigger] || wf.trigger}
+   478→                        </Badge>
+   479→                      </div>
+   480→                      {wf.description && (
+   481→                        <p className="text-sm text-muted-foreground line-clamp-1">{wf.description}</p>
+   482→                      )}
+   483→                    </div>
+   484→                  </div>
+   485→
+   486→                  {/* Webhook URL row */}
+   487→                  {wf.webhookUrl && (
+   488→                    <div className="flex items-center gap-2 text-xs">
+   489→                      <Link className="size-3.5 text-muted-foreground shrink-0" />
+   490→                      <code className="text-muted-foreground truncate flex-1">
+   491→                        {truncateUrl(wf.webhookUrl, 60)}
+   492→                      </code>
+   493→                      <Button
+   494→                        variant="ghost"
+   495→                        size="icon"
+   496→                        className="size-7 shrink-0"
+   497→                        onClick={() => copyToClipboard(wf.webhookUrl)}
+   498→                      >
+   499→                        <Copy className="size-3" />
+   500→                      </Button>
+   501→                    </div>
+   502→                  )}
+   503→
+   504→                  {/* Bottom row */}
+   505→                  <div className="flex items-center justify-between gap-2">
+   506→                    <span className="text-xs text-muted-foreground">
+   507→                      Dernière exécution: {formatDate(wf.lastRun)}
+   508→                    </span>
+   509→                    <div className="flex items-center gap-1">
+   510→                      <Button variant="ghost" size="icon" className="size-8" title="Éditer" onClick={() => handleEdit(wf)}>
+   511→                        <Pencil className="size-3.5" />
+   512→                      </Button>
+   513→                      <Button
+   514→                        variant="ghost"
+   515→                        size="icon"
+   516→                        className="size-8"
+   517→                        title="Exécuter"
+   518→                        onClick={() => handleExecute(wf)}
+   519→                        disabled={executingId === wf.id || !wf.webhookUrl}
+   520→                      >
+   521→                        {executingId === wf.id ? (
+   522→                          <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+   523→                        ) : (
+   524→                          <Play className="size-3.5 text-green-600" />
+   525→                        )}
+   526→                      </Button>
+   527→                      <Button
+   528→                        variant="ghost"
+   529→                        size="icon"
+   530→                        className="size-8"
+   531→                        title="Test"
+   532→                        onClick={() => handleEdit(wf)}
+   533→                      >
+   534→                        <TestTube className="size-3.5 text-amber-500" />
+   535→                      </Button>
+   536→                      <Button
+   537→                        variant="ghost"
+   538→                        size="icon"
+   539→                        className="size-8 text-destructive"
+   540→                        title="Supprimer"
+   541→                        onClick={() => setDeleteId(wf.id)}
+   542→                      >
+   543→                        <Trash2 className="size-3.5" />
+   544→                      </Button>
+   545→                    </div>
+   546→                  </div>
+   547→                </div>
+   548→              </CardContent>
+   549→            </Card>
+   550→          ))}
+   551→        </div>
+   552→      )}
+   553→
+   554→      {/* ===== Workflow Editor Dialog ===== */}
+   555→      <Dialog open={editorOpen} onOpenChange={(open) => { if (!open) setEditorOpen(false) }}>
+   556→        <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
+   557→          <DialogHeader>
+   558→            <DialogTitle className="flex items-center gap-2">
+   559→              <Workflow className="size-5 text-violet-500" />
+   560→              {isNew ? 'Nouveau Workflow' : `Éditer: ${editingWorkflow.name}`}
+   561→            </DialogTitle>
+   562→            <DialogDescription>
+   563→              Configurez votre workflow n8n avec son webhook et payload.
+   564→            </DialogDescription>
+   565→          </DialogHeader>
+   566→
+   567→          <ScrollArea className="flex-1 min-h-0 -mx-6 px-6">
+   568→            <div className="space-y-4 py-2">
+   569→              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+   570→                <div className="space-y-2">
+   571→                  <Label htmlFor="wf-name">Nom</Label>
+   572→                  <Input
+   573→                    id="wf-name"
+   574→                    placeholder="Ex: Export Auto Scénario"
+   575→                    value={editingWorkflow.name}
+   576→                    onChange={(e) => updateField('name', e.target.value)}
+   577→                  />
+   578→                </div>
+   579→                <div className="space-y-2">
+   580→                  <Label htmlFor="wf-trigger">Type de déclencheur</Label>
+   581→                  <Select value={editingWorkflow.trigger} onValueChange={(v) => updateField('trigger', v)}>
+   582→                    <SelectTrigger className="w-full">
+   583→                      <SelectValue />
+   584→                    </SelectTrigger>
+   585→                    <SelectContent>
+   586→                      <SelectItem value="manual">Manuel</SelectItem>
+   587→                      <SelectItem value="auto">Automatique</SelectItem>
+   588→                      <SelectItem value="webhook">Webhook</SelectItem>
+   589→                    </SelectContent>
+   590→                  </Select>
+   591→                </div>
+   592→              </div>
+   593→
+   594→              <div className="space-y-2">
+   595→                <Label htmlFor="wf-description">Description</Label>
+   596→                <Input
+   597→                  id="wf-description"
+   598→                  placeholder="Description du workflow..."
+   599→                  value={editingWorkflow.description}
+   600→                  onChange={(e) => updateField('description', e.target.value)}
+   601→                />
+   602→              </div>
+   603→
+   604→              <div className="space-y-2">
+   605→                <Label htmlFor="wf-webhook">URL Webhook</Label>
+   606→                <div className="flex gap-2">
+   607→                  <Input
+   608→                    id="wf-webhook"
+   609→                    placeholder="https://votre-n8n.com/webhook/..."
+   610→                    value={editingWorkflow.webhookUrl}
+   611→                    onChange={(e) => updateField('webhookUrl', e.target.value)}
+   612→                    className="flex-1 font-mono text-sm"
+   613→                  />
+   614→                  {editingWorkflow.webhookUrl && (
+   615→                    <Button
+   616→                      variant="outline"
+   617→                      size="icon"
+   618→                      className="shrink-0"
+   619→                      onClick={() => copyToClipboard(editingWorkflow.webhookUrl)}
+   620→                    >
+   621→                      <Copy className="size-4" />
+   622→                    </Button>
+   623→                  )}
+   624→                </div>
+   625→              </div>
+   626→
+   627→              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   628→                <div className="space-y-2">
+   629→                  <Label>Statut</Label>
+   630→                  <Select value={editingWorkflow.status} onValueChange={(v) => updateField('status', v)}>
+   631→                    <SelectTrigger className="w-full">
+   632→                      <SelectValue />
+   633→                    </SelectTrigger>
+   634→                    <SelectContent>
+   635→                      <SelectItem value="draft">Brouillon</SelectItem>
+   636→                      <SelectItem value="active">Actif</SelectItem>
+   637→                      <SelectItem value="testing">Test</SelectItem>
+   638→                      <SelectItem value="archived">Archivé</SelectItem>
+   639→                    </SelectContent>
+   640→                  </Select>
+   641→                </div>
+   642→              </div>
+   643→
+   644→              <Separator />
+   645→
+   646→              <div className="space-y-2">
+   647→                <div className="flex items-center justify-between">
+   648→                  <Label htmlFor="wf-payload">Payload (JSON)</Label>
+   649→                  <span className={`text-xs ${validateJSON(editingWorkflow.payload) ? 'text-green-600' : 'text-red-500'}`}>
+   650→                    {validateJSON(editingWorkflow.payload) ? '✓ JSON valide' : '✗ JSON invalide'}
+   651→                  </span>
+   652→                </div>
+   653→                <Textarea
+   654→                  id="wf-payload"
+   655→                  placeholder='{ "key": "value" }'
+   656→                  rows={10}
+   657→                  value={editingWorkflow.payload}
+   658→                  onChange={(e) => updateField('payload', e.target.value)}
+   659→                  className="font-mono text-sm bg-zinc-950 text-zinc-100 border-zinc-800 placeholder:text-zinc-500 focus-visible:ring-violet-500/50 focus-visible:border-violet-500/50"
+   660→                />
+   661→              </div>
+   662→
+   663→              <Separator />
+   664→
+   665→              {/* Webhook Test Section */}
+   666→              <div className="space-y-3">
+   667→                <div className="flex items-center justify-between">
+   668→                  <Label className="flex items-center gap-2">
+   669→                    <TestTube className="size-4 text-amber-500" />
+   670→                    Test du Webhook
+   671→                  </Label>
+   672→                  <Button
+   673→                    variant="outline"
+   674→                    size="sm"
+   675→                    className="border-amber-500/50 text-amber-600 hover:bg-amber-500/10"
+   676→                    onClick={handleTestWebhook}
+   677→                    disabled={webhookTestLoading || !editingWorkflow.webhookUrl}
+   678→                  >
+   679→                    {webhookTestLoading ? (
+   680→                      <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+   681→                    ) : (
+   682→                      <Send className="size-3.5" />
+   683→                    )}
+   684→                    Tester le Webhook
+   685→                  </Button>
+   686→                </div>
+   687→
+   688→                {(webhookTestResponse || webhookTestLoading) && (
+   689→                  <div className="font-mono text-sm bg-zinc-950 text-zinc-100 border border-zinc-800 rounded-lg p-4 min-h-[100px] max-h-[300px] overflow-y-auto whitespace-pre-wrap">
+   690→                    {webhookTestLoading ? (
+   691→                      <div className="flex items-center gap-2 text-zinc-400">
+   692→                        <span className="size-4 animate-spin rounded-full border-2 border-zinc-500 border-t-transparent" />
+   693→                        Envoi du test webhook...
+   694→                      </div>
+   695→                    ) : (
+   696→                      <div>
+   697→                        <div className="flex items-center gap-1.5 mb-2">
+   698→                          {webhookTestSuccess ? (
+   699→                            <CheckCircle className="size-4 text-green-400" />
+   700→                          ) : (
+   701→                            <XCircle className="size-4 text-red-400" />
+   702→                          )}
+   703→                          <span className={`text-xs font-medium ${webhookTestSuccess ? 'text-green-400' : 'text-red-400'}`}>
+   704→                            {webhookTestSuccess ? 'Succès' : 'Échec'}
+   705→                          </span>
+   706→                          {webhookTestResponse && (
+   707→                            <Button
+   708→                              variant="ghost"
+   709→                              size="sm"
+   710→                              className="h-5 text-[10px] ml-auto text-zinc-500 hover:text-zinc-300"
+   711→                              onClick={() => copyToClipboard(webhookTestResponse)}
+   712→                            >
+   713→                              <Copy className="size-3" />
+   714→                            </Button>
+   715→                          )}
+   716→                        </div>
+   717→                        {webhookTestResponse}
+   718→                      </div>
+   719→                    )}
+   720→                  </div>
+   721→                )}
+   722→              </div>
+   723→            </div>
+   724→          </ScrollArea>
+   725→
+   726→          <DialogFooter className="shrink-0 pt-2 border-t">
+   727→            <Button variant="outline" onClick={() => setEditorOpen(false)}>
+   728→              Annuler
+   729→            </Button>
+   730→            <Button onClick={handleSave}>
+   731→              <Save className="size-4" />
+   732→              {isNew ? 'Créer le Workflow' : 'Sauvegarder'}
+   733→            </Button>
+   734→          </DialogFooter>
+   735→        </DialogContent>
+   736→      </Dialog>
+   737→
+   738→      {/* ===== Delete Confirmation ===== */}
+   739→      <AlertDialog open={!!deleteId} onOpenChange={(open) => { if (!open) setDeleteId(null) }}>
+   740→        <AlertDialogContent>
+   741→          <AlertDialogHeader>
+   742→            <AlertDialogTitle>Supprimer ce workflow ?</AlertDialogTitle>
+   743→            <AlertDialogDescription>
+   744→              Cette action est irréversible. Le workflow et toutes ses configurations seront définitivement supprimés.
+   745→            </AlertDialogDescription>
+   746→          </AlertDialogHeader>
+   747→          <AlertDialogFooter>
+   748→            <AlertDialogCancel>Annuler</AlertDialogCancel>
+   749→            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-white hover:bg-destructive/90">
+   750→              <Trash2 className="size-4" />
+   751→              Supprimer
+   752→            </AlertDialogAction>
+   753→          </AlertDialogFooter>
+   754→        </AlertDialogContent>
+   755→      </AlertDialog>
+   756→    </div>
+   757→  )
+   758→}

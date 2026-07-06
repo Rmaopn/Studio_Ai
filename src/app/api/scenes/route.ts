@@ -19,6 +19,7 @@ export async function GET(request: NextRequest) {
       where,
       include: {
         _count: { select: { shots: true } },
+        shots: { orderBy: { shotNumber: 'asc' } },
       },
       orderBy: [{ season: 'asc' }, { episode: 'asc' }, { sequence: 'asc' }],
     })
