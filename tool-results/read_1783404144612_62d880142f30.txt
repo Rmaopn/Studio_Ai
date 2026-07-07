@@ -1,0 +1,479 @@
+     1→'use client'
+     2→
+     3→import { useState, useEffect, useCallback } from 'react'
+     4→import { useStudioStore, type Scene, type Shot } from '@/lib/store'
+     5→import { cn } from '@/lib/utils'
+     6→import { toast } from 'sonner'
+     7→import {
+     8→  Plus, LayoutGrid, List, Layers, FileText, Camera, Kanban,
+     9→  Filter, Clock, Film, Users, GripVertical, ChevronDown, ChevronRight,
+    10→  Edit, Trash2, Save, X, ArrowUp, ArrowDown, Play, Sparkles, Eye
+    11→} from 'lucide-react'
+    12→import { Button } from '@/components/ui/button'
+    13→import { Badge } from '@/components/ui/badge'
+    14→import { Input } from '@/components/ui/input'
+    15→import { Textarea } from '@/components/ui/textarea'
+    16→import { Label } from '@/components/ui/label'
+    17→import { Card } from '@/components/ui/card'
+    18→import { Skeleton } from '@/components/ui/skeleton'
+    19→import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+    20→import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+    21→import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+    22→import { Separator } from '@/components/ui/separator'
+    23→import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+    24→import { ScrollArea } from '@/components/ui/scroll-area'
+    25→
+    26→const STATUS_COLORS: Record<string, string> = {
+    27→  draft: 'bg-zinc-500/20 text-zinc-400 border-zinc-500/30',
+    28→  'in-progress': 'bg-amber-500/20 text-amber-400 border-amber-500/30',
+    29→  reviewed: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
+    30→  validated: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
+    31→  locked: 'bg-purple-500/20 text-purple-400 border-purple-500/30',
+    32→}
+    33→
+    34→const STATUS_LABELS: Record<string, string> = {
+    35→  draft: 'Brouillon', 'in-progress': 'En Cours', reviewed: 'Revue',
+    36→  validated: 'Validé', locked: 'Verrouillé',
+    37→}
+    38→
+    39→const PRIORITY_COLORS: Record<string, string> = {
+    40→  low: 'border-l-zinc-500', medium: 'border-l-amber-500', high: 'border-l-orange-500', critical: 'border-l-red-500',
+    41→}
+    42→
+    43→const VIEW_ICONS: Record<string, React.ElementType> = { grid: LayoutGrid, list: List, sequence: Layers, scene: FileText, shot: Camera, pipeline: Kanban }
+    44→
+    45→const VIEW_LABELS: Record<string, string> = {
+    46→  grid: 'Grille', list: 'Liste', sequence: 'Séquence', scene: 'Scène', shot: 'Plan', pipeline: 'Pipeline',
+    47→}
+    48→
+    49→const emptyScene = (seq: number): Partial<Scene> => ({
+    50→  sequence: seq, sceneNumber: String(seq).padStart(2, '0'), title: '', description: '',
+    51→  intention: '', dialogue: '', sound: '', lighting: '', camera: '', duration: '00:00',
+    52→  status: 'draft', priority: 'medium', tags: '[]', episode: 1, season: 1,
+    53→})
+    54→
+    55→export default function StoryboardPanel() {
+    56→  const { activeProjectId, storyboardView, setStoryboardView, selectedSceneId, setSelectedSceneId } = useStudioStore()
+    57→  const [scenes, setScenes] = useState<Scene[]>([])
+    58→  const [loading, setLoading] = useState(true)
+    59→  const [episode, setEpisode] = useState(1)
+    60→  const [season, setSeason] = useState(1)
+    61→  const [statusFilter, setStatusFilter] = useState('all')
+    62→  const [priorityFilter, setPriorityFilter] = useState('all')
+    63→  const [dialogOpen, setDialogOpen] = useState(false)
+    64→  const [editingScene, setEditingScene] = useState<Partial<Scene> | null>(null)
+    65→  const [selectedView, setSelectedView] = useState<string>(storyboardView)
+    66→  const [openSequences, setOpenSequences] = useState<Set<number>>(new Set())
+    67→
+    68→  const fetchScenes = useCallback(async () => {
+    69→    if (!activeProjectId) { setLoading(false); return }
+    70→    setLoading(true)
+    71→    try {
+    72→      const params = new URLSearchParams({ projectId: activeProjectId, episode: String(episode), season: String(season) })
+    73→      if (statusFilter !== 'all') params.set('status', statusFilter)
+    74→      const res = await fetch(`/api/scenes?${params}`)
+    75→      if (res.ok) { const data = await res.json(); setScenes(data) }
+    76→    } catch { toast.error('Erreur chargement scènes') }
+    77→    finally { setLoading(false) }
+    78→  }, [activeProjectId, episode, season, statusFilter])
+    79→
+    80→  useEffect(() => { fetchScenes() }, [fetchScenes])
+    81→  useEffect(() => { setStoryboardView(selectedView as any) }, [selectedView, setStoryboardView])
+    82→
+    83→  const handleCreate = () => {
+    84→    if (!activeProjectId) return
+    85→    const maxSeq = scenes.reduce((m, s) => Math.max(m, s.sequence), 0)
+    86→    setEditingScene({ ...emptyScene(maxSeq + 1), projectId: activeProjectId })
+    87→    setDialogOpen(true)
+    88→  }
+    89→
+    90→  const handleEdit = (scene: Scene) => {
+    91→    setEditingScene({ ...scene, tags: scene.tags || '[]' })
+    92→    setDialogOpen(true)
+    93→  }
+    94→
+    95→  const handleSave = async () => {
+    96→    if (!editingScene) return
+    97→    try {
+    98→      const isUpdate = !!editingScene.id
+    99→      const url = isUpdate ? `/api/scenes/${editingScene.id}` : '/api/scenes'
+   100→      const method = isUpdate ? 'PUT' : 'POST'
+   101→      const res = await fetch(url, {
+   102→        method, headers: { 'Content-Type': 'application/json' },
+   103→        body: JSON.stringify(editingScene),
+   104→      })
+   105→      if (res.ok) {
+   106→        toast.success(isUpdate ? 'Scène mise à jour' : 'Scène créée')
+   107→        setDialogOpen(false); setEditingScene(null); fetchScenes()
+   108→      } else toast.error('Erreur sauvegarde')
+   109→    } catch { toast.error('Erreur réseau') }
+   110→  }
+   111→
+   112→  const handleDelete = async (id: string) => {
+   113→    if (!confirm('Supprimer cette scène ?')) return
+   114→    try {
+   115→      const res = await fetch(`/api/scenes/${id}`, { method: 'DELETE' })
+   116→      if (res.ok) { toast.success('Scène supprimée'); fetchScenes() }
+   117→    } catch { toast.error('Erreur suppression') }
+   118→  }
+   119→
+   120→  const updateField = (field: string, value: any) => {
+   121→    if (editingScene) setEditingScene({ ...editingScene, [field]: value })
+   122→  }
+   123→
+   124→  // ---- Filtered scenes ----
+   125→  const filtered = scenes.filter(s => {
+   126→    if (priorityFilter !== 'all' && s.priority !== priorityFilter) return false
+   127→    return true
+   128→  })
+   129→
+   130→  // ---- Grouped by sequence ----
+   131→  const sequences = new Map<number, Scene[]>()
+   132→  filtered.forEach(s => {
+   133→    const list = sequences.get(s.sequence) || []
+   134→    list.push(s)
+   135→    sequences.set(s.sequence, list)
+   136→  })
+   137→
+   138→  const PIPELINE_STATUSES = ['draft', 'in-progress', 'reviewed', 'validated', 'locked']
+   139→
+   140→  if (!activeProjectId) return (
+   141→    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 text-muted-foreground">
+   142→      <Film className="size-12 opacity-30" />
+   143→      <p className="text-sm">Sélectionnez un projet pour accéder au storyboard</p>
+   144→      <Button variant="outline" onClick={() => useStudioStore.getState().setActiveView('projects')}>Ouvrir les Projets</Button>
+   145→    </div>
+   146→  )
+   147→
+   148→  return (
+   149→    <div className="space-y-4">
+   150→      {/* Header */}
+   151→      <div className="flex flex-wrap items-center gap-3">
+   152→        <h2 className="text-2xl font-bold">Storyboard</h2>
+   153→        <div className="flex items-center gap-2 ml-auto">
+   154→          <Label className="text-xs text-muted-foreground">S</Label>
+   155→          <Input type="number" min={1} value={season} onChange={e => setSeason(+e.target.value)} className="w-16 h-8 text-sm" />
+   156→          <Label className="text-xs text-muted-foreground">E</Label>
+   157→          <Input type="number" min={1} value={episode} onChange={e => setEpisode(+e.target.value)} className="w-16 h-8 text-sm" />
+   158→        </div>
+   159→      </div>
+   160→
+   161→      {/* Toolbar */}
+   162→      <div className="flex flex-wrap items-center gap-2 p-3 bg-card rounded-xl border border-border">
+   163→        <div className="flex items-center bg-background rounded-lg p-0.5">
+   164→          {(Object.entries(VIEW_ICONS)).map(([key, Icon]) => (
+   165→            <Button key={key} variant={selectedView === key ? 'secondary' : 'ghost'} size="sm" className="h-7 px-2.5 gap-1.5"
+   166→              onClick={() => setSelectedView(key)} title={VIEW_LABELS[key]}>
+   167→              <Icon className="size-3.5" />
+   168→              <span className="hidden lg:inline text-[11px]">{VIEW_LABELS[key]}</span>
+   169→            </Button>
+   170→          ))}
+   171→        </div>
+   172→        <Select value={statusFilter} onValueChange={setStatusFilter}>
+   173→          <SelectTrigger className="w-[140px] h-8 text-xs"><SelectValue /></SelectTrigger>
+   174→          <SelectContent>
+   175→            <SelectItem value="all">Tous statuts</SelectItem>
+   176→            {Object.entries(STATUS_LABELS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
+   177→          </SelectContent>
+   178→        </Select>
+   179→        <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+   180→          <SelectTrigger className="w-[130px] h-8 text-xs"><SelectValue /></SelectTrigger>
+   181→          <SelectContent>
+   182→            <SelectItem value="all">Toutes priorités</SelectItem>
+   183→            <SelectItem value="low">Basse</SelectItem>
+   184→            <SelectItem value="medium">Moyenne</SelectItem>
+   185→            <SelectItem value="high">Haute</SelectItem>
+   186→            <SelectItem value="critical">Critique</SelectItem>
+   187→          </SelectContent>
+   188→        </Select>
+   189→        <Button size="sm" className="ml-auto bg-gradient-to-r from-amber-500 to-amber-600" onClick={handleCreate}>
+   190→          <Plus className="size-3.5 mr-1.5" /> Nouvelle Scène
+   191→        </Button>
+   192→      </div>
+   193→
+   194→      {/* Content */}
+   195→      {loading ? (
+   196→        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+   197→          {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-48 rounded-xl" />)}
+   198→        </div>
+   199→      ) : filtered.length === 0 ? (
+   200→        <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+   201→          <Film className="size-10 opacity-30 mb-3" />
+   202→          <p className="text-sm">Aucune scène pour cette sélection</p>
+   203→        </div>
+   204→      ) : selectedView === 'grid' ? (
+   205→        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+   206→          {filtered.map(scene => (
+   207→            <Card key={scene.id} onClick={() => handleEdit(scene)}
+   208→              className={cn('studio-card cursor-pointer p-0 overflow-hidden', PRIORITY_COLORS[scene.priority] || '', 'border-l-4')}>
+   209→              <div className="p-4 space-y-3">
+   210→                <div className="flex items-center justify-between">
+   211→                  <Badge variant="outline" className="text-[10px] font-mono bg-amber-500/10 text-amber-400 border-amber-500/30">
+   212→                    Sc. {scene.sceneNumber}
+   213→                  </Badge>
+   214→                  <Badge className={cn('text-[10px]', STATUS_COLORS[scene.status])}>{STATUS_LABELS[scene.status]}</Badge>
+   215→                </div>
+   216→                <h3 className="font-semibold text-sm line-clamp-1">{scene.title || 'Sans titre'}</h3>
+   217→                <p className="text-xs text-muted-foreground line-clamp-2">{scene.description}</p>
+   218→                <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+   219→                  <Clock className="size-3" />{scene.duration}
+   220→                  <Users className="size-3 ml-1" />{scene._count?.shots || 0} plans
+   221→                </div>
+   222→              </div>
+   223→            </Card>
+   224→          ))}
+   225→        </div>
+   226→      ) : selectedView === 'list' ? (
+   227→        <div className="space-y-1">
+   228→          <div className="grid grid-cols-[60px_1fr_100px_80px_80px_60px] gap-2 px-4 py-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+   229→            <span>N°</span><span>Titre</span><span>Durée</span><span>Statut</span><span>Priorité</span><span></span>
+   230→          </div>
+   231→          {filtered.map(scene => (
+   232→            <div key={scene.id} onClick={() => handleEdit(scene)}
+   233→              className="grid grid-cols-[60px_1fr_100px_80px_80px_60px] gap-2 items-center px-4 py-2.5 rounded-lg hover:bg-card cursor-pointer transition-colors border border-transparent hover:border-border">
+   234→              <span className="text-xs font-mono text-amber-400">Sc. {scene.sceneNumber}</span>
+   235→              <span className="text-sm font-medium truncate">{scene.title || 'Sans titre'}</span>
+   236→              <span className="text-xs text-muted-foreground">{scene.duration}</span>
+   237→              <Badge className={cn('text-[10px] w-fit', STATUS_COLORS[scene.status])}>{STATUS_LABELS[scene.status]}</Badge>
+   238→              <Badge variant="outline" className="text-[10px]">{scene.priority}</Badge>
+   239→              <Button variant="ghost" size="icon" className="h-6 w-6" onClick={e => { e.stopPropagation(); handleDelete(scene.id) }}>
+   240→                <Trash2 className="size-3 text-destructive" />
+   241→              </Button>
+   242→            </div>
+   243→          ))}
+   244→        </div>
+   245→      ) : selectedView === 'sequence' ? (
+   246→        <div className="space-y-3">
+   247→          {Array.from(sequences.entries()).sort(([a], [b]) => a - b).map(([seq, seqScenes]) => {
+   248→            const isOpen = openSequences.has(seq)
+   249→            return (
+   250→              <Collapsible key={seq} open={isOpen} onOpenChange={() => {
+   251→                const next = new Set(openSequences)
+   252→                if (isOpen) { next.delete(seq) } else { next.add(seq) }
+   253→                setOpenSequences(next)
+   254→              }}>
+   255→                <CollapsibleTrigger className="w-full flex items-center gap-3 p-3 bg-card rounded-xl border border-border hover:border-primary/30 transition-colors">
+   256→                  {isOpen ? <ChevronDown className="size-4 text-primary" /> : <ChevronRight className="size-4 text-muted-foreground" />}
+   257→                  <Badge variant="outline" className="text-xs">Séquence {seq}</Badge>
+   258→                  <span className="text-xs text-muted-foreground">{seqScenes.length} scène(s)</span>
+   259→                  <span className="text-xs text-muted-foreground ml-auto">
+   260→                    Durée totale: {seqScenes.reduce((a, s) => a + (parseInt(s.duration.split(':')[0]) || 0), 0)}min
+   261→                  </span>
+   262→                </CollapsibleTrigger>
+   263→                <CollapsibleContent>
+   264→                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-2 ml-6">
+   265→                    {seqScenes.map(scene => (
+   266→                      <Card key={scene.id} onClick={() => handleEdit(scene)}
+   267→                        className={cn('studio-card cursor-pointer p-4 border-l-4', PRIORITY_COLORS[scene.priority])}>
+   268→                        <div className="flex items-center justify-between mb-2">
+   269→                          <Badge variant="outline" className="text-[10px] font-mono">Sc. {scene.sceneNumber}</Badge>
+   270→                          <Badge className={cn('text-[10px]', STATUS_COLORS[scene.status])}>{STATUS_LABELS[scene.status]}</Badge>
+   271→                        </div>
+   272→                        <h4 className="text-sm font-medium">{scene.title || 'Sans titre'}</h4>
+   273→                        <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{scene.description}</p>
+   274→                      </Card>
+   275→                    ))}
+   276→                  </div>
+   277→                </CollapsibleContent>
+   278→              </Collapsible>
+   279→            )
+   280→          })}
+   281→        </div>
+   282→      ) : selectedView === 'scene' ? (
+   283→        <div className="space-y-4">
+   284→          {filtered.map(scene => (
+   285→            <Card key={scene.id} className="border border-border p-6 space-y-4">
+   286→              <div className="flex items-center justify-between">
+   287→                <div className="flex items-center gap-3">
+   288→                  <Badge variant="outline" className="font-mono text-sm bg-amber-500/10 text-amber-400">Sc. {scene.sceneNumber}</Badge>
+   289→                  <h3 className="text-lg font-semibold">{scene.title || 'Sans titre'}</h3>
+   290→                  <Badge className={cn(STATUS_COLORS[scene.status])}>{STATUS_LABELS[scene.status]}</Badge>
+   291→                </div>
+   292→                <div className="flex gap-1">
+   293→                  <Button variant="ghost" size="sm" onClick={() => handleEdit(scene)}><Edit className="size-3.5" /></Button>
+   294→                  <Button variant="ghost" size="sm" onClick={() => handleDelete(scene.id)}><Trash2 className="size-3.5 text-destructive" /></Button>
+   295→                </div>
+   296→              </div>
+   297→              {scene.description && <p className="text-sm text-muted-foreground">{scene.description}</p>}
+   298→              {scene.intention && <div><span className="text-xs text-primary font-medium">Intention:</span><p className="text-sm mt-1">{scene.intention}</p></div>}
+   299→              {scene.dialogue && <div><span className="text-xs text-cyan-400 font-medium">Dialogues:</span><p className="text-sm mt-1 italic">{scene.dialogue}</p></div>}
+   300→              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+   301→                {scene.lighting && <div><span className="text-muted-foreground">Lumière:</span> <span>{scene.lighting}</span></div>}
+   302→                {scene.camera && <div><span className="text-muted-foreground">Caméra:</span> <span>{scene.camera}</span></div>}
+   303→                {scene.sound && <div><span className="text-muted-foreground">Son:</span> <span>{scene.sound}</span></div>}
+   304→                <div><span className="text-muted-foreground">Durée:</span> <span>{scene.duration}</span></div>
+   305→              </div>
+   306→              {scene.shots && scene.shots.length > 0 && (
+   307→                <div>
+   308→                  <p className="text-xs font-medium text-muted-foreground mb-2">Plans ({scene.shots.length})</p>
+   309→                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+   310→                    {scene.shots.map(shot => (
+   311→                      <div key={shot.id} className="text-xs p-2 bg-background rounded-lg border border-border">
+   312→                        <Badge variant="outline" className="text-[10px] mr-2">{shot.shotNumber}</Badge>
+   313→                        {shot.angle && <Badge variant="secondary" className="text-[10px] mr-1">{shot.angle}</Badge>}
+   314→                        {shot.movement && <Badge variant="secondary" className="text-[10px]">{shot.movement}</Badge>}
+   315→                        <p className="mt-1 text-muted-foreground">{shot.description}</p>
+   316→                      </div>
+   317→                    ))}
+   318→                  </div>
+   319→                </div>
+   320→              )}
+   321→            </Card>
+   322→          ))}
+   323→        </div>
+   324→      ) : selectedView === 'pipeline' ? (
+   325→        <div className="flex gap-4 overflow-x-auto pb-4">
+   326→          {PIPELINE_STATUSES.map(status => {
+   327→            const statusScenes = filtered.filter(s => s.status === status)
+   328→            return (
+   329→              <div key={status} className="min-w-[220px] w-[220px] shrink-0">
+   330→                <div className="flex items-center gap-2 mb-3 px-1">
+   331→                  <div className="w-2 h-2 rounded-full" style={{ backgroundColor: status === 'draft' ? '#71717a' : status === 'in-progress' ? '#f59e0b' : status === 'reviewed' ? '#3b82f6' : status === 'validated' ? '#10b981' : '#a855f7' }} />
+   332→                  <span className="text-xs font-semibold uppercase tracking-wider">{STATUS_LABELS[status]}</span>
+   333→                  <Badge variant="secondary" className="text-[10px] ml-auto">{statusScenes.length}</Badge>
+   334→                </div>
+   335→                <div className="space-y-2">
+   336→                  {statusScenes.map(scene => (
+   337→                    <Card key={scene.id} onClick={() => handleEdit(scene)}
+   338→                      className="studio-card cursor-pointer p-3 border-l-4 border-l-transparent">
+   339→                      <p className="text-xs font-mono text-amber-400 mb-1">Sc. {scene.sceneNumber}</p>
+   340→                      <p className="text-sm font-medium line-clamp-1">{scene.title || 'Sans titre'}</p>
+   341→                      <p className="text-[10px] text-muted-foreground mt-1 line-clamp-2">{scene.description}</p>
+   342→                    </Card>
+   343→                  ))}
+   344→                  {statusScenes.length === 0 && <p className="text-[10px] text-muted-foreground text-center py-4">Vide</p>}
+   345→                </div>
+   346→              </div>
+   347→            )
+   348→          })}
+   349→        </div>
+   350→      ) : selectedView === 'shot' ? (
+   351→        <div className="space-y-6">
+   352→          {filtered.map(scene => (
+   353→            <div key={scene.id}>
+   354→              <div className="flex items-center gap-3 mb-3">
+   355→                <Badge variant="outline" className="font-mono text-xs bg-amber-500/10 text-amber-400">Sc. {scene.sceneNumber}</Badge>
+   356→                <h3 className="font-semibold text-sm">{scene.title || 'Sans titre'}</h3>
+   357→                <Button variant="ghost" size="sm" className="ml-auto" onClick={() => handleEdit(scene)}><Eye className="size-3.5 mr-1" />Détails</Button>
+   358→              </div>
+   359→              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 ml-4">
+   360→                {(scene.shots || []).map(shot => (
+   361→                  <Card key={shot.id} className="p-4 studio-card border border-border">
+   362→                    <div className="flex items-center gap-2 mb-2">
+   363→                      <Badge variant="outline" className="text-[10px] font-mono">Plan {shot.shotNumber}</Badge>
+   364→                      {shot.angle && <Badge variant="secondary" className="text-[10px]">{shot.angle}</Badge>}
+   365→                    </div>
+   366→                    <p className="text-sm">{shot.description || 'Sans description'}</p>
+   367→                    <div className="flex gap-2 mt-2 text-[10px] text-muted-foreground">
+   368→                      {shot.movement && <span>{shot.movement}</span>}
+   369→                      {shot.lens && <span>{shot.lens}</span>}
+   370→                      {shot.duration && <span className="ml-auto">{shot.duration}</span>}
+   371→                    </div>
+   372→                  </Card>
+   373→                ))}
+   374→                {(!scene.shots || scene.shots.length === 0) && (
+   375→                  <p className="text-xs text-muted-foreground col-span-3 ml-2">Aucun plan défini</p>
+   376→                )}
+   377→              </div>
+   378→              <Separator className="mt-4" />
+   379→            </div>
+   380→          ))}
+   381→        </div>
+   382→      ) : null}
+   383→
+   384→      {/* Scene Editor Dialog */}
+   385→      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+   386→        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
+   387→          <DialogHeader>
+   388→            <DialogTitle>{editingScene?.id ? `Sc. ${editingScene.sceneNumber} — ${editingScene.title}` : 'Nouvelle Scène'}</DialogTitle>
+   389→          </DialogHeader>
+   390→          <Tabs defaultValue="info" className="flex-1 overflow-hidden">
+   391→            <TabsList className="w-full justify-start">
+   392→              <TabsTrigger value="info">Informations</TabsTrigger>
+   393→              <TabsTrigger value="dialogue">Dialogues</TabsTrigger>
+   394→              <TabsTrigger value="tech">Technique</TabsTrigger>
+   395→              <TabsTrigger value="shots">Plans</TabsTrigger>
+   396→            </TabsList>
+   397→            <ScrollArea className="h-[400px] mt-4">
+   398→              <TabsContent value="info" className="space-y-4 px-1">
+   399→                <div className="grid grid-cols-2 gap-4">
+   400→                  <div><Label>Numéro de scène</Label><Input value={editingScene?.sceneNumber || ''} onChange={e => updateField('sceneNumber', e.target.value)} className="mt-1" /></div>
+   401→                  <div><Label>Titre</Label><Input value={editingScene?.title || ''} onChange={e => updateField('title', e.target.value)} className="mt-1" /></div>
+   402→                  <div><Label>Séquence</Label><Input type="number" value={editingScene?.sequence || 1} onChange={e => updateField('sequence', +e.target.value)} className="mt-1" /></div>
+   403→                  <div><Label>Durée</Label><Input value={editingScene?.duration || '00:00'} onChange={e => updateField('duration', e.target.value)} placeholder="MM:SS" className="mt-1" /></div>
+   404→                  <div><Label>Statut</Label>
+   405→                    <Select value={editingScene?.status || 'draft'} onValueChange={v => updateField('status', v)}>
+   406→                      <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+   407→                      <SelectContent>{Object.entries(STATUS_LABELS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
+   408→                    </Select>
+   409→                  </div>
+   410→                  <div><Label>Priorité</Label>
+   411→                    <Select value={editingScene?.priority || 'medium'} onValueChange={v => updateField('priority', v)}>
+   412→                      <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+   413→                      <SelectContent>
+   414→                        <SelectItem value="low">Basse</SelectItem><SelectItem value="medium">Moyenne</SelectItem>
+   415→                        <SelectItem value="high">Haute</SelectItem><SelectItem value="critical">Critique</SelectItem>
+   416→                      </SelectContent>
+   417→                    </Select>
+   418→                  </div>
+   419→                </div>
+   420→                <div><Label>Description</Label><Textarea value={editingScene?.description || ''} onChange={e => updateField('description', e.target.value)} rows={3} className="mt-1" /></div>
+   421→                <div><Label>Intention dramatique</Label><Textarea value={editingScene?.intention || ''} onChange={e => updateField('intention', e.target.value)} rows={2} className="mt-1" /></div>
+   422→              </TabsContent>
+   423→              <TabsContent value="dialogue" className="space-y-4 px-1">
+   424→                <div><Label className="text-xs text-cyan-400">Dialogues</Label><Textarea value={editingScene?.dialogue || ''} onChange={e => updateField('dialogue', e.target.value)} rows={12} className="mt-1 font-mono text-sm" placeholder="PERSONNAGE: Dialogue..." /></div>
+   425→              </TabsContent>
+   426→              <TabsContent value="tech" className="space-y-4 px-1">
+   427→                <div className="grid grid-cols-2 gap-4">
+   428→                  <div><Label>Lumière</Label><Input value={editingScene?.lighting || ''} onChange={e => updateField('lighting', e.target.value)} className="mt-1" placeholder="low-key, backlight..." /></div>
+   429→                  <div><Label>Caméra</Label><Input value={editingScene?.camera || ''} onChange={e => updateField('camera', e.target.value)} className="mt-1" placeholder="steadicam, dolly..." /></div>
+   430→                </div>
+   431→                <div><Label>Son</Label><Textarea value={editingScene?.sound || ''} onChange={e => updateField('sound', e.target.value)} rows={3} className="mt-1" /></div>
+   432→              </TabsContent>
+   433→              <TabsContent value="shots" className="space-y-4 px-1">
+   434→                <div className="flex items-center justify-between">
+   435→                  <p className="text-sm font-medium">Plans ({editingScene?.shots?.length || 0})</p>
+   436→                  <Button variant="outline" size="sm" onClick={() => {
+   437→                    const shots = [...(editingScene?.shots || [])]
+   438→                    shots.push({ id: `local-${Date.now()}`, sceneId: editingScene?.id || '', shotNumber: `${shots.length + 1}A`, description: '', angle: '', movement: '', lens: '', duration: '00:00', notes: '', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+   439→                    updateField('shots', shots)
+   440→                  }}><Plus className="size-3.5 mr-1" /> Ajouter Plan</Button>
+   441→                </div>
+   442→                <div className="space-y-2">
+   443→                  {(editingScene?.shots || []).map((shot, idx) => (
+   444→                    <Card key={shot.id} className="p-3 border border-border">
+   445→                      <div className="grid grid-cols-[60px_1fr_100px_100px_80px_40px] gap-2 items-center">
+   446→                        <Input value={shot.shotNumber} onChange={e => {
+   447→                          const shots = [...(editingScene?.shots || [])]; shots[idx] = { ...shots[idx], shotNumber: e.target.value }; updateField('shots', shots)
+   448→                        }} className="h-8 text-xs font-mono" />
+   449→                        <Input value={shot.description} onChange={e => {
+   450→                          const shots = [...(editingScene?.shots || [])]; shots[idx] = { ...shots[idx], description: e.target.value }; updateField('shots', shots)
+   451→                        }} className="h-8 text-xs" placeholder="Description du plan" />
+   452→                        <Input value={shot.angle} onChange={e => {
+   453→                          const shots = [...(editingScene?.shots || [])]; shots[idx] = { ...shots[idx], angle: e.target.value }; updateField('shots', shots)
+   454→                        }} className="h-8 text-xs" placeholder="Angle" />
+   455→                        <Input value={shot.movement} onChange={e => {
+   456→                          const shots = [...(editingScene?.shots || [])]; shots[idx] = { ...shots[idx], movement: e.target.value }; updateField('shots', shots)
+   457→                        }} className="h-8 text-xs" placeholder="Mouvement" />
+   458→                        <Input value={shot.duration} onChange={e => {
+   459→                          const shots = [...(editingScene?.shots || [])]; shots[idx] = { ...shots[idx], duration: e.target.value }; updateField('shots', shots)
+   460→                        }} className="h-8 text-xs" placeholder="00:00" />
+   461→                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => {
+   462→                          const shots = (editingScene?.shots || []).filter((_, i) => i !== idx); updateField('shots', shots)
+   463→                        }}><Trash2 className="size-3 text-destructive" /></Button>
+   464→                      </div>
+   465→                    </Card>
+   466→                  ))}
+   467→                </div>
+   468→              </TabsContent>
+   469→            </ScrollArea>
+   470→          </Tabs>
+   471→          <DialogFooter>
+   472→            <Button variant="ghost" onClick={() => setDialogOpen(false)}>Annuler</Button>
+   473→            <Button onClick={handleSave}><Save className="size-4 mr-1.5" /> Sauvegarder</Button>
+   474→          </DialogFooter>
+   475→        </DialogContent>
+   476→      </Dialog>
+   477→    </div>
+   478→  )
+   479→}

@@ -1,0 +1,740 @@
+     1→'use client'
+     2→
+     3→import { useEffect, useState, useCallback } from 'react'
+     4→import {
+     5→  Plus,
+     6→  Film,
+     7→  Copy,
+     8→  Archive,
+     9→  Trash2,
+    10→  FolderOpen,
+    11→  MoreVertical,
+    12→  Search,
+    13→} from 'lucide-react'
+    14→import { Card, CardContent } from '@/components/ui/card'
+    15→import { Badge } from '@/components/ui/badge'
+    16→import { Button } from '@/components/ui/button'
+    17→import { Skeleton } from '@/components/ui/skeleton'
+    18→import { Input } from '@/components/ui/input'
+    19→import { Label } from '@/components/ui/label'
+    20→import { Textarea } from '@/components/ui/textarea'
+    21→import {
+    22→  Dialog,
+    23→  DialogContent,
+    24→  DialogHeader,
+    25→  DialogTitle,
+    26→  DialogDescription,
+    27→  DialogFooter,
+    28→} from '@/components/ui/dialog'
+    29→import {
+    30→  AlertDialog,
+    31→  AlertDialogAction,
+    32→  AlertDialogCancel,
+    33→  AlertDialogContent,
+    34→  AlertDialogDescription,
+    35→  AlertDialogFooter,
+    36→  AlertDialogHeader,
+    37→  AlertDialogTitle,
+    38→} from '@/components/ui/alert-dialog'
+    39→import {
+    40→  Select,
+    41→  SelectContent,
+    42→  SelectItem,
+    43→  SelectTrigger,
+    44→  SelectValue,
+    45→} from '@/components/ui/select'
+    46→import {
+    47→  DropdownMenu,
+    48→  DropdownMenuContent,
+    49→  DropdownMenuItem,
+    50→  DropdownMenuSeparator,
+    51→  DropdownMenuTrigger,
+    52→} from '@/components/ui/dropdown-menu'
+    53→import { useStudioStore } from '@/lib/store'
+    54→import type { Project } from '@/lib/store'
+    55→import { toast } from 'sonner'
+    56→
+    57→// ── Types ────────────────────────────────────────────────────────────────────
+    58→
+    59→interface ProjectFormData {
+    60→  name: string
+    61→  type: string
+    62→  status: string
+    63→  language: string
+    64→  visualStyle: string
+    65→  themes: string
+    66→}
+    67→
+    68→const EMPTY_FORM: ProjectFormData = {
+    69→  name: '',
+    70→  type: 'film',
+    71→  status: 'draft',
+    72→  language: 'fr',
+    73→  visualStyle: '',
+    74→  themes: '',
+    75→}
+    76→
+    77→const PROJECT_TYPES = [
+    78→  { value: 'film', label: 'Film' },
+    79→  { value: 'serie', label: 'Série' },
+    80→  { value: 'episode', label: 'Épisode' },
+    81→  { value: 'pilote', label: 'Pilote' },
+    82→  { value: 'court-format', label: 'Court Format' },
+    83→]
+    84→
+    85→const STATUS_OPTIONS = [
+    86→  { value: 'draft', label: 'Brouillon' },
+    87→  { value: 'active', label: 'Actif' },
+    88→  { value: 'completed', label: 'Terminé' },
+    89→  { value: 'archived', label: 'Archivé' },
+    90→]
+    91→
+    92→const LANGUAGE_OPTIONS = [
+    93→  { value: 'fr', label: 'Français' },
+    94→  { value: 'en', label: 'English' },
+    95→  { value: 'es', label: 'Español' },
+    96→  { value: 'de', label: 'Deutsch' },
+    97→  { value: 'it', label: 'Italiano' },
+    98→  { value: 'pt', label: 'Português' },
+    99→  { value: 'ja', label: '日本語' },
+   100→  { value: 'zh', label: '中文' },
+   101→]
+   102→
+   103→// ── Helpers ──────────────────────────────────────────────────────────────────
+   104→
+   105→function statusDot(status: string) {
+   106→  const colorMap: Record<string, string> = {
+   107→    active: 'bg-emerald-500',
+   108→    draft: 'bg-amber-500',
+   109→    archived: 'bg-zinc-400',
+   110→    completed: 'bg-teal-500',
+   111→  }
+   112→  return colorMap[status] ?? 'bg-zinc-400'
+   113→}
+   114→
+   115→function statusLabel(status: string) {
+   116→  const map: Record<string, string> = {
+   117→    active: 'Actif',
+   118→    draft: 'Brouillon',
+   119→    archived: 'Archivé',
+   120→    completed: 'Terminé',
+   121→  }
+   122→  return map[status] ?? status
+   123→}
+   124→
+   125→function formatDate(dateStr: string) {
+   126→  return new Date(dateStr).toLocaleDateString('fr-FR', {
+   127→    day: 'numeric',
+   128→    month: 'short',
+   129→    year: 'numeric',
+   130→  })
+   131→}
+   132→
+   133→function typeLabel(type: string) {
+   134→  const map: Record<string, string> = {
+   135→    film: 'Film',
+   136→    serie: 'Série',
+   137→    episode: 'Épisode',
+   138→    pilote: 'Pilote',
+   139→    'court-format': 'Court Format',
+   140→  }
+   141→  return map[type] ?? type
+   142→}
+   143→
+   144→// ── Project Card Skeleton ────────────────────────────────────────────────────
+   145→
+   146→function ProjectCardSkeleton() {
+   147→  return (
+   148→    <Card className="py-0 gap-0">
+   149→      <CardContent className="p-5 space-y-3">
+   150→        <div className="flex items-start justify-between">
+   151→          <div className="space-y-2 flex-1 min-w-0">
+   152→            <Skeleton className="h-5 w-40" />
+   153→            <div className="flex gap-2">
+   154→              <Skeleton className="h-5 w-16 rounded-md" />
+   155→              <Skeleton className="h-5 w-20 rounded-md" />
+   156→            </div>
+   157→          </div>
+   158→          <Skeleton className="size-8 rounded-md" />
+   159→        </div>
+   160→        <div className="flex gap-4">
+   161→          <Skeleton className="h-4 w-20" />
+   162→          <Skeleton className="h-4 w-24" />
+   163→          <Skeleton className="h-4 w-16" />
+   164→        </div>
+   165→        <div className="flex gap-2">
+   166→          <Skeleton className="h-5 w-14 rounded-md" />
+   167→          <Skeleton className="h-5 w-14 rounded-md" />
+   168→        </div>
+   169→        <Skeleton className="h-3 w-28" />
+   170→      </CardContent>
+   171→    </Card>
+   172→  )
+   173→}
+   174→
+   175→// ── Main Component ───────────────────────────────────────────────────────────
+   176→
+   177→export default function ProjectsPanel() {
+   178→  const { setActiveView, setActiveProjectId } = useStudioStore()
+   179→
+   180→  const [projects, setProjects] = useState<Project[]>([])
+   181→  const [loading, setLoading] = useState(true)
+   182→  const [searchQuery, setSearchQuery] = useState('')
+   183→  const [filterStatus, setFilterStatus] = useState('all')
+   184→
+   185→  // Dialog state
+   186→  const [dialogOpen, setDialogOpen] = useState(false)
+   187→  const [editingProject, setEditingProject] = useState<Project | null>(null)
+   188→  const [formData, setFormData] = useState<ProjectFormData>(EMPTY_FORM)
+   189→  const [saving, setSaving] = useState(false)
+   190→
+   191→  // Delete dialog state
+   192→  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
+   193→  const [deleting, setDeleting] = useState(false)
+   194→
+   195→  // ── Data fetching ──────────────────────────────────────────────────────────
+   196→  const fetchProjects = useCallback(async () => {
+   197→    try {
+   198→      const res = await fetch('/api/projects')
+   199→      const data = await res.json()
+   200→      setProjects(Array.isArray(data) ? data : data?.data ?? [])
+   201→    } catch {
+   202→      toast.error('Erreur lors du chargement des projets')
+   203→    } finally {
+   204→      setLoading(false)
+   205→    }
+   206→  }, [])
+   207→
+   208→  useEffect(() => {
+   209→    fetchProjects()
+   210→  }, [fetchProjects])
+   211→
+   212→  // ── Filtering ──────────────────────────────────────────────────────────────
+   213→  const filteredProjects = projects
+   214→    .filter((p) => {
+   215→      if (filterStatus !== 'all' && p.status !== filterStatus) return false
+   216→      if (searchQuery) {
+   217→        const q = searchQuery.toLowerCase()
+   218→        return (
+   219→          p.name.toLowerCase().includes(q) ||
+   220→          p.type.toLowerCase().includes(q) ||
+   221→          p.themes.toLowerCase().includes(q)
+   222→        )
+   223→      }
+   224→      return true
+   225→    })
+   226→    .sort(
+   227→      (a, b) =>
+   228→        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+   229→    )
+   230→
+   231→  // ── Dialog handlers ────────────────────────────────────────────────────────
+   232→  function openCreateDialog() {
+   233→    setEditingProject(null)
+   234→    setFormData(EMPTY_FORM)
+   235→    setDialogOpen(true)
+   236→  }
+   237→
+   238→  function openDuplicateDialog(project: Project) {
+   239→    setEditingProject(null)
+   240→    setFormData({
+   241→      name: `${project.name} (copie)`,
+   242→      type: project.type,
+   243→      status: 'draft',
+   244→      language: project.language,
+   245→      visualStyle: project.visualStyle,
+   246→      themes: project.themes,
+   247→    })
+   248→    setDialogOpen(true)
+   249→  }
+   250→
+   251→  function openEditDialog(project: Project) {
+   252→    setEditingProject(project)
+   253→    setFormData({
+   254→      name: project.name,
+   255→      type: project.type,
+   256→      status: project.status,
+   257→      language: project.language,
+   258→      visualStyle: project.visualStyle,
+   259→      themes: project.themes,
+   260→    })
+   261→    setDialogOpen(true)
+   262→  }
+   263→
+   264→  // ── CRUD handlers ──────────────────────────────────────────────────────────
+   265→  async function handleSave() {
+   266→    if (!formData.name.trim()) {
+   267→      toast.error('Le nom du projet est requis')
+   268→      return
+   269→    }
+   270→    setSaving(true)
+   271→    try {
+   272→      if (editingProject) {
+   273→        // Update
+   274→        const res = await fetch(`/api/projects/${editingProject.id}`, {
+   275→          method: 'PUT',
+   276→          headers: { 'Content-Type': 'application/json' },
+   277→          body: JSON.stringify(formData),
+   278→        })
+   279→        if (!res.ok) throw new Error()
+   280→        toast.success(`Projet "${formData.name}" mis à jour`)
+   281→      } else {
+   282→        // Create
+   283→        const res = await fetch('/api/projects', {
+   284→          method: 'POST',
+   285→          headers: { 'Content-Type': 'application/json' },
+   286→          body: JSON.stringify(formData),
+   287→        })
+   288→        if (!res.ok) throw new Error()
+   289→        toast.success(`Projet "${formData.name}" créé`)
+   290→      }
+   291→      setDialogOpen(false)
+   292→      fetchProjects()
+   293→    } catch {
+   294→      toast.error(
+   295→        editingProject
+   296→          ? "Erreur lors de la mise à jour"
+   297→          : "Erreur lors de la création"
+   298→      )
+   299→    } finally {
+   300→      setSaving(false)
+   301→    }
+   302→  }
+   303→
+   304→  async function handleDelete() {
+   305→    if (!deleteTarget) return
+   306→    setDeleting(true)
+   307→    try {
+   308→      const res = await fetch(`/api/projects/${deleteTarget.id}`, {
+   309→        method: 'DELETE',
+   310→      })
+   311→      if (!res.ok) throw new Error()
+   312→      toast.success(`Projet "${deleteTarget.name}" supprimé`)
+   313→      setDeleteTarget(null)
+   314→      fetchProjects()
+   315→    } catch {
+   316→      toast.error('Erreur lors de la suppression')
+   317→    } finally {
+   318→      setDeleting(false)
+   319→    }
+   320→  }
+   321→
+   322→  async function handleArchive(project: Project) {
+   323→    try {
+   324→      const res = await fetch(`/api/projects/${project.id}`, {
+   325→        method: 'PUT',
+   326→        headers: { 'Content-Type': 'application/json' },
+   327→        body: JSON.stringify({ status: 'archived' }),
+   328→      })
+   329→      if (!res.ok) throw new Error()
+   330→      toast.success(`Projet "${project.name}" archivé`)
+   331→      fetchProjects()
+   332→    } catch {
+   333→      toast.error("Erreur lors de l'archivage")
+   334→    }
+   335→  }
+   336→
+   337→  function handleOpen(project: Project) {
+   338→    setActiveProjectId(project.id)
+   339→    setActiveView('storyboard')
+   340→  }
+   341→
+   342→  // ── Render ─────────────────────────────────────────────────────────────────
+   343→  return (
+   344→    <div className="space-y-5 p-1">
+   345→      {/* ── Header ───────────────────────────────────────────────────────────── */}
+   346→      <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+   347→        <div>
+   348→          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
+   349→            <Film className="size-5" />
+   350→            Projets
+   351→          </h1>
+   352→          <p className="text-sm text-muted-foreground mt-0.5">
+   353→            {projects.length} projet{projects.length !== 1 ? 's' : ''} au total
+   354→          </p>
+   355→        </div>
+   356→
+   357→        <div className="flex items-center gap-2 flex-wrap">
+   358→          {/* Search */}
+   359→          <div className="relative">
+   360→            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+   361→            <Input
+   362→              placeholder="Rechercher..."
+   363→              value={searchQuery}
+   364→              onChange={(e) => setSearchQuery(e.target.value)}
+   365→              className="pl-8 h-9 w-48 md:w-56 text-sm"
+   366→            />
+   367→          </div>
+   368→
+   369→          {/* Status filter */}
+   370→          <Select value={filterStatus} onValueChange={setFilterStatus}>
+   371→            <SelectTrigger className="h-9 w-36 text-sm">
+   372→              <SelectValue placeholder="Statut" />
+   373→            </SelectTrigger>
+   374→            <SelectContent>
+   375→              <SelectItem value="all">Tous</SelectItem>
+   376→              <SelectItem value="active">Actif</SelectItem>
+   377→              <SelectItem value="draft">Brouillon</SelectItem>
+   378→              <SelectItem value="archived">Archivé</SelectItem>
+   379→              <SelectItem value="completed">Terminé</SelectItem>
+   380→            </SelectContent>
+   381→          </Select>
+   382→
+   383→          {/* New project button */}
+   384→          <Button
+   385→            onClick={openCreateDialog}
+   386→            className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white shadow-md hover:shadow-lg transition-all"
+   387→          >
+   388→            <Plus className="size-4" />
+   389→            <span className="hidden sm:inline">Nouveau Projet</span>
+   390→          </Button>
+   391→        </div>
+   392→      </div>
+   393→
+   394→      {/* ── Project Grid ─────────────────────────────────────────────────────── */}
+   395→      {loading ? (
+   396→        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+   397→          {Array.from({ length: 6 }).map((_, i) => (
+   398→            <ProjectCardSkeleton key={i} />
+   399→          ))}
+   400→        </div>
+   401→      ) : filteredProjects.length === 0 ? (
+   402→        <div className="flex flex-col items-center justify-center py-20 text-center">
+   403→          <div className="rounded-2xl bg-muted p-4 mb-4">
+   404→            <FolderOpen className="size-8 text-muted-foreground" />
+   405→          </div>
+   406→          <p className="text-sm font-medium">Aucun projet trouvé</p>
+   407→          <p className="text-xs text-muted-foreground mt-1">
+   408→            {searchQuery || filterStatus !== 'all'
+   409→              ? 'Essayez de modifier vos filtres'
+   410→              : 'Créez votre premier projet pour commencer'}
+   411→          </p>
+   412→          {!searchQuery && filterStatus === 'all' && (
+   413→            <Button
+   414→              variant="outline"
+   415→              size="sm"
+   416→              className="mt-4"
+   417→              onClick={openCreateDialog}
+   418→            >
+   419→              <Plus className="size-3.5" />
+   420→              Créer un projet
+   421→            </Button>
+   422→          )}
+   423→        </div>
+   424→      ) : (
+   425→        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+   426→          {filteredProjects.map((project) => (
+   427→            <Card
+   428→              key={project.id}
+   429→              className="py-0 gap-0 group hover:shadow-md transition-shadow"
+   430→            >
+   431→              <CardContent className="p-5 space-y-3">
+   432→                {/* Top: name + menu */}
+   433→                <div className="flex items-start justify-between gap-2">
+   434→                  <div className="min-w-0 flex-1">
+   435→                    <h3 className="font-semibold text-sm truncate">
+   436→                      {project.name}
+   437→                    </h3>
+   438→                    <div className="flex items-center gap-2 mt-1.5">
+   439→                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 capitalize">
+   440→                        {typeLabel(project.type)}
+   441→                      </Badge>
+   442→                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+   443→                        <span
+   444→                          className={`size-2 rounded-full shrink-0 ${statusDot(project.status)}`}
+   445→                        />
+   446→                        {statusLabel(project.status)}
+   447→                      </span>
+   448→                    </div>
+   449→                  </div>
+   450→
+   451→                  <DropdownMenu>
+   452→                    <DropdownMenuTrigger asChild>
+   453→                      <Button
+   454→                        variant="ghost"
+   455→                        size="icon"
+   456→                        className="size-8 opacity-0 group-hover:opacity-100 transition-opacity"
+   457→                      >
+   458→                        <MoreVertical className="size-4" />
+   459→                        <span className="sr-only">Actions</span>
+   460→                      </Button>
+   461→                    </DropdownMenuTrigger>
+   462→                    <DropdownMenuContent align="end" className="w-44">
+   463→                      <DropdownMenuItem onClick={() => handleOpen(project)}>
+   464→                        <FolderOpen className="size-4" />
+   465→                        Ouvrir
+   466→                      </DropdownMenuItem>
+   467→                      <DropdownMenuItem onClick={() => openEditDialog(project)}>
+   468→                        <Film className="size-4" />
+   469→                        Modifier
+   470→                      </DropdownMenuItem>
+   471→                      <DropdownMenuItem
+   472→                        onClick={() => openDuplicateDialog(project)}
+   473→                      >
+   474→                        <Copy className="size-4" />
+   475→                        Dupliquer
+   476→                      </DropdownMenuItem>
+   477→                      {project.status !== 'archived' && (
+   478→                        <DropdownMenuItem
+   479→                          onClick={() => handleArchive(project)}
+   480→                        >
+   481→                          <Archive className="size-4" />
+   482→                          Archiver
+   483→                        </DropdownMenuItem>
+   484→                      )}
+   485→                      <DropdownMenuSeparator />
+   486→                      <DropdownMenuItem
+   487→                        className="text-destructive focus:text-destructive"
+   488→                        onClick={() => setDeleteTarget(project)}
+   489→                      >
+   490→                        <Trash2 className="size-4" />
+   491→                        Supprimer
+   492→                      </DropdownMenuItem>
+   493→                    </DropdownMenuContent>
+   494→                  </DropdownMenu>
+   495→                </div>
+   496→
+   497→                {/* Stats row */}
+   498→                <div className="flex gap-3 text-xs text-muted-foreground">
+   499→                  <span className="flex items-center gap-1">
+   500→                    {project._count?.scenes ?? 0} scènes
+   501→                  </span>
+   502→                  <span className="flex items-center gap-1">
+   503→                    {project._count?.characters ?? 0} personnages
+   504→                  </span>
+   505→                  <span className="flex items-center gap-1">
+   506→                    {project._count?.locations ?? 0} lieux
+   507→                  </span>
+   508→                </div>
+   509→
+   510→                {/* Badges row */}
+   511→                <div className="flex items-center gap-2 flex-wrap">
+   512→                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 uppercase">
+   513→                    {project.language}
+   514→                  </Badge>
+   515→                  <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+   516→                    v{project.version}
+   517→                  </Badge>
+   518→                </div>
+   519→
+   520→                {/* Created date */}
+   521→                <p className="text-[11px] text-muted-foreground">
+   522→                  Créé le {formatDate(project.createdAt)}
+   523→                </p>
+   524→
+   525→                {/* Action buttons */}
+   526→                <div className="flex items-center gap-2 pt-1">
+   527→                  <Button
+   528→                    size="sm"
+   529→                    className="h-8 text-xs flex-1"
+   530→                    onClick={() => handleOpen(project)}
+   531→                  >
+   532→                    <FolderOpen className="size-3.5" />
+   533→                    Ouvrir
+   534→                  </Button>
+   535→                  <Button
+   536→                    variant="secondary"
+   537→                    size="sm"
+   538→                    className="h-8 text-xs"
+   539→                    onClick={() => openDuplicateDialog(project)}
+   540→                  >
+   541→                    <Copy className="size-3.5" />
+   542→                  </Button>
+   543→                  {project.status !== 'archived' ? (
+   544→                    <Button
+   545→                      variant="ghost"
+   546→                      size="sm"
+   547→                      className="h-8 text-xs text-muted-foreground"
+   548→                      onClick={() => handleArchive(project)}
+   549→                    >
+   550→                      <Archive className="size-3.5" />
+   551→                    </Button>
+   552→                  ) : null}
+   553→                  <Button
+   554→                    variant="ghost"
+   555→                    size="sm"
+   556→                    className="h-8 text-xs text-destructive hover:text-destructive"
+   557→                    onClick={() => setDeleteTarget(project)}
+   558→                  >
+   559→                    <Trash2 className="size-3.5" />
+   560→                  </Button>
+   561→                </div>
+   562→              </CardContent>
+   563→            </Card>
+   564→          ))}
+   565→        </div>
+   566→      )}
+   567→
+   568→      {/* ── Create / Edit Dialog ─────────────────────────────────────────────── */}
+   569→      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+   570→        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+   571→          <DialogHeader>
+   572→            <DialogTitle>
+   573→              {editingProject ? 'Modifier le Projet' : 'Nouveau Projet'}
+   574→            </DialogTitle>
+   575→            <DialogDescription>
+   576→              {editingProject
+   577→                ? 'Modifiez les informations du projet.'
+   578→                : 'Remplissez les informations pour créer un nouveau projet.'}
+   579→            </DialogDescription>
+   580→          </DialogHeader>
+   581→
+   582→          <div className="grid gap-4 py-2">
+   583→            {/* Name */}
+   584→            <div className="grid gap-2">
+   585→              <Label htmlFor="project-name">Nom du projet *</Label>
+   586→              <Input
+   587→                id="project-name"
+   588→                placeholder="Mon super projet"
+   589→                value={formData.name}
+   590→                onChange={(e) =>
+   591→                  setFormData((f) => ({ ...f, name: e.target.value }))
+   592→                }
+   593→              />
+   594→            </div>
+   595→
+   596→            {/* Type + Status */}
+   597→            <div className="grid grid-cols-2 gap-3">
+   598→              <div className="grid gap-2">
+   599→                <Label>Type</Label>
+   600→                <Select
+   601→                  value={formData.type}
+   602→                  onValueChange={(v) =>
+   603→                    setFormData((f) => ({ ...f, type: v }))
+   604→                  }
+   605→                >
+   606→                  <SelectTrigger className="w-full">
+   607→                    <SelectValue />
+   608→                  </SelectTrigger>
+   609→                  <SelectContent>
+   610→                    {PROJECT_TYPES.map((t) => (
+   611→                      <SelectItem key={t.value} value={t.value}>
+   612→                        {t.label}
+   613→                      </SelectItem>
+   614→                    ))}
+   615→                  </SelectContent>
+   616→                </Select>
+   617→              </div>
+   618→              <div className="grid gap-2">
+   619→                <Label>Statut</Label>
+   620→                <Select
+   621→                  value={formData.status}
+   622→                  onValueChange={(v) =>
+   623→                    setFormData((f) => ({ ...f, status: v }))
+   624→                  }
+   625→                >
+   626→                  <SelectTrigger className="w-full">
+   627→                    <SelectValue />
+   628→                  </SelectTrigger>
+   629→                  <SelectContent>
+   630→                    {STATUS_OPTIONS.map((s) => (
+   631→                      <SelectItem key={s.value} value={s.value}>
+   632→                        {s.label}
+   633→                      </SelectItem>
+   634→                    ))}
+   635→                  </SelectContent>
+   636→                </Select>
+   637→              </div>
+   638→            </div>
+   639→
+   640→            {/* Language */}
+   641→            <div className="grid gap-2">
+   642→              <Label>Langue</Label>
+   643→              <Select
+   644→                value={formData.language}
+   645→                onValueChange={(v) =>
+   646→                  setFormData((f) => ({ ...f, language: v }))
+   647→                }
+   648→              >
+   649→                <SelectTrigger className="w-full">
+   650→                  <SelectValue />
+   651→                </SelectTrigger>
+   652→                <SelectContent>
+   653→                  {LANGUAGE_OPTIONS.map((l) => (
+   654→                    <SelectItem key={l.value} value={l.value}>
+   655→                      {l.label}
+   656→                    </SelectItem>
+   657→                  ))}
+   658→                </SelectContent>
+   659→              </Select>
+   660→            </div>
+   661→
+   662→            {/* Visual Style */}
+   663→            <div className="grid gap-2">
+   664→              <Label htmlFor="visual-style">Style visuel</Label>
+   665→              <Textarea
+   666→                id="visual-style"
+   667→                placeholder="Décrivez le style visuel du projet..."
+   668→                value={formData.visualStyle}
+   669→                onChange={(e) =>
+   670→                  setFormData((f) => ({ ...f, visualStyle: e.target.value }))
+   671→                }
+   672→                rows={3}
+   673→              />
+   674→            </div>
+   675→
+   676→            {/* Themes */}
+   677→            <div className="grid gap-2">
+   678→              <Label htmlFor="themes">Thèmes</Label>
+   679→              <Input
+   680→                id="themes"
+   681→                placeholder="Drame, Thriller, Sci-fi (séparés par des virgules)"
+   682→                value={formData.themes}
+   683→                onChange={(e) =>
+   684→                  setFormData((f) => ({ ...f, themes: e.target.value }))
+   685→                }
+   686→              />
+   687→              <p className="text-[11px] text-muted-foreground">
+   688→                Séparez les thèmes par des virgules
+   689→              </p>
+   690→            </div>
+   691→          </div>
+   692→
+   693→          <DialogFooter>
+   694→            <Button
+   695→              variant="outline"
+   696→              onClick={() => setDialogOpen(false)}
+   697→              disabled={saving}
+   698→            >
+   699→              Annuler
+   700→            </Button>
+   701→            <Button onClick={handleSave} disabled={saving}>
+   702→              {saving ? 'Enregistrement...' : editingProject ? 'Mettre à jour' : 'Créer'}
+   703→            </Button>
+   704→          </DialogFooter>
+   705→        </DialogContent>
+   706→      </Dialog>
+   707→
+   708→      {/* ── Delete Confirmation Dialog ───────────────────────────────────────── */}
+   709→      <AlertDialog
+   710→        open={!!deleteTarget}
+   711→        onOpenChange={(open) => {
+   712→          if (!open) setDeleteTarget(null)
+   713→        }}
+   714→      >
+   715→        <AlertDialogContent>
+   716→          <AlertDialogHeader>
+   717→            <AlertDialogTitle>Supprimer le projet ?</AlertDialogTitle>
+   718→            <AlertDialogDescription>
+   719→              Cette action est irréversible. Le projet{' '}
+   720→              <strong>{deleteTarget?.name}</strong> et toutes ses données
+   721→              associées seront définitivement supprimés.
+   722→            </AlertDialogDescription>
+   723→          </AlertDialogHeader>
+   724→          <AlertDialogFooter>
+   725→            <AlertDialogCancel disabled={deleting}>
+   726→              Annuler
+   727→            </AlertDialogCancel>
+   728→            <AlertDialogAction
+   729→              onClick={handleDelete}
+   730→              disabled={deleting}
+   731→              className="bg-destructive text-white hover:bg-destructive/90"
+   732→            >
+   733→              {deleting ? 'Suppression...' : 'Supprimer'}
+   734→            </AlertDialogAction>
+   735→          </AlertDialogFooter>
+   736→        </AlertDialogContent>
+   737→      </AlertDialog>
+   738→    </div>
+   739→  )
+   740→}
