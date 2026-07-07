@@ -270,3 +270,4 @@ Formats supportés : JPG, PNG, WebP, GIF
 
 Projet personnel — vous êtes propriétaire du code source complet.# Studio_Ai
 # storyboardAI
+# storyboardAI
