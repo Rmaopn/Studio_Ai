@@ -268,4 +268,4 @@ Formats supportés : JPG, PNG, WebP, GIF
 
 ## 📄 Licence
 
-Projet personnel — vous êtes propriétaire du code source complet.
+Projet personnel — vous êtes propriétaire du code source complet.# Studio_Ai
