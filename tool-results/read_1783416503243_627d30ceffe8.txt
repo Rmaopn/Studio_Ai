@@ -1,0 +1,882 @@
+     1→'use client'
+     2→
+     3→import { useState, useEffect, useCallback } from 'react'
+     4→import { toast } from 'sonner'
+     5→import { useStudioStore, type Agent } from '@/lib/store'
+     6→
+     7→import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+     8→import { Badge } from '@/components/ui/badge'
+     9→import { Button } from '@/components/ui/button'
+    10→import {
+    11→  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter
+    12→} from '@/components/ui/dialog'
+    13→import {
+    14→  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+    15→  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
+    16→} from '@/components/ui/alert-dialog'
+    17→import { Input } from '@/components/ui/input'
+    18→import { Textarea } from '@/components/ui/textarea'
+    19→import { Label } from '@/components/ui/label'
+    20→import { Separator } from '@/components/ui/separator'
+    21→import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+    22→import {
+    23→  Select, SelectContent, SelectItem, SelectTrigger, SelectValue
+    24→} from '@/components/ui/select'
+    25→import { ScrollArea } from '@/components/ui/scroll-area'
+    26→
+    27→import {
+    28→  Bot, Plus, Sparkles, Play, Square, Copy, Trash2, Settings,
+    29→  TestTube, Save, Send, Zap, CheckCircle, XCircle, Pencil, Archive
+    30→} from 'lucide-react'
+    31→
+    32→const STATUS_COLORS: Record<string, string> = {
+    33→  draft: 'bg-zinc-400',
+    34→  active: 'bg-green-500',
+    35→  testing: 'bg-amber-500',
+    36→  archived: 'bg-red-500',
+    37→}
+    38→
+    39→const STATUS_LABELS: Record<string, string> = {
+    40→  all: 'Tous',
+    41→  draft: 'Brouillon',
+    42→  active: 'Actif',
+    43→  testing: 'Test',
+    44→  archived: 'Archivé',
+    45→}
+    46→
+    47→const STATUS_BADGE_VARIANT: Record<string, 'default' | 'secondary' | 'outline' | 'destructive'> = {
+    48→  draft: 'secondary',
+    49→  active: 'default',
+    50→  testing: 'outline',
+    51→  archived: 'destructive',
+    52→}
+    53→
+    54→const emptyAgent: Omit<Agent, 'id' | 'createdAt' | 'updatedAt'> & { id?: string } = {
+    55→  id: undefined,
+    56→  projectId: null,
+    57→  name: '',
+    58→  role: '',
+    59→  mission: '',
+    60→  context: '',
+    61→  objectives: '',
+    62→  limits: '',
+    63→  tools: '',
+    64→  memory: '',
+    65→  outputFormat: 'text',
+    66→  language: 'fr',
+    67→  status: 'draft',
+    68→  version: 1,
+    69→  systemPrompt: '',
+    70→}
+    71→
+    72→interface SuggestedAgent {
+    73→  name: string
+    74→  role: string
+    75→  mission: string
+    76→  systemPrompt: string
+    77→  objectives: string
+    78→  tools: string
+    79→  limits: string
+    80→}
+    81→
+    82→export default function AgentsPanel() {
+    83→  const { activeProjectId } = useStudioStore()
+    84→
+    85→  // State
+    86→  const [agents, setAgents] = useState<Agent[]>([])
+    87→  const [loading, setLoading] = useState(true)
+    88→  const [statusFilter, setStatusFilter] = useState('all')
+    89→  const [editorOpen, setEditorOpen] = useState(false)
+    90→  const [editingAgent, setEditingAgent] = useState<(typeof emptyAgent)>({ ...emptyAgent })
+    91→  const [isNew, setIsNew] = useState(true)
+    92→  const [deleteId, setDeleteId] = useState<string | null>(null)
+    93→
+    94→  // Test sandbox
+    95→  const [testPrompt, setTestPrompt] = useState('')
+    96→  const [testResponse, setTestResponse] = useState('')
+    97→  const [testLoading, setTestLoading] = useState(false)
+    98→
+    99→  // Auto generation
+   100→  const [autoDialogOpen, setAutoDialogOpen] = useState(false)
+   101→  const [autoLoading, setAutoLoading] = useState(false)
+   102→  const [suggestedAgents, setSuggestedAgents] = useState<SuggestedAgent[]>([])
+   103→  const [selectedSuggestions, setSelectedSuggestions] = useState<Set<number>>(new Set())
+   104→
+   105→  // Generate prompt
+   106→  const [generateLoading, setGenerateLoading] = useState(false)
+   107→
+   108→  // Fetch agents
+   109→  const fetchAgents = useCallback(async () => {
+   110→    try {
+   111→      setLoading(true)
+   112→      const query = activeProjectId ? `?projectId=${activeProjectId}` : ''
+   113→      const res = await fetch(`/api/agents${query}`)
+   114→      if (!res.ok) throw new Error('Failed to fetch agents')
+   115→      const data = await res.json()
+   116→      setAgents(Array.isArray(data) ? data : data.agents || [])
+   117→    } catch {
+   118→      toast.error('Erreur lors du chargement des agents')
+   119→    } finally {
+   120→      setLoading(false)
+   121→    }
+   122→  }, [activeProjectId])
+   123→
+   124→  useEffect(() => {
+   125→    fetchAgents()
+   126→  }, [fetchAgents])
+   127→
+   128→  // Filtered agents
+   129→  const filteredAgents = statusFilter === 'all'
+   130→    ? agents
+   131→    : agents.filter((a) => a.status === statusFilter)
+   132→
+   133→  // --- CRUD ---
+   134→
+   135→  function handleNew() {
+   136→    setIsNew(true)
+   137→    setEditingAgent({ ...emptyAgent, projectId: activeProjectId })
+   138→    setTestPrompt('')
+   139→    setTestResponse('')
+   140→    setEditorOpen(true)
+   141→  }
+   142→
+   143→  function handleEdit(agent: Agent) {
+   144→    setIsNew(false)
+   145→    setEditingAgent({ ...agent })
+   146→    setTestPrompt('')
+   147→    setTestResponse('')
+   148→    setEditorOpen(true)
+   149→  }
+   150→
+   151→  function handleDuplicate(agent: Agent) {
+   152→    const { id, createdAt, updatedAt, version, ...rest } = agent
+   153→    setIsNew(true)
+   154→    setEditingAgent({ ...rest, projectId: activeProjectId, name: `${agent.name} (copie)`, version: 1 })
+   155→    setTestPrompt('')
+   156→    setTestResponse('')
+   157→    setEditorOpen(true)
+   158→  }
+   159→
+   160→  async function handleSave() {
+   161→    try {
+   162→      if (isNew) {
+   163→        const res = await fetch('/api/agents', {
+   164→          method: 'POST',
+   165→          headers: { 'Content-Type': 'application/json' },
+   166→          body: JSON.stringify(editingAgent),
+   167→        })
+   168→        if (!res.ok) throw new Error('Failed to create agent')
+   169→        toast.success('Agent créé avec succès')
+   170→      } else {
+   171→        const res = await fetch(`/api/agents/${editingAgent.id}`, {
+   172→          method: 'PUT',
+   173→          headers: { 'Content-Type': 'application/json' },
+   174→          body: JSON.stringify(editingAgent),
+   175→        })
+   176→        if (!res.ok) throw new Error('Failed to update agent')
+   177→        toast.success('Agent mis à jour')
+   178→      }
+   179→      setEditorOpen(false)
+   180→      fetchAgents()
+   181→    } catch {
+   182→      toast.error("Erreur lors de la sauvegarde de l'agent")
+   183→    }
+   184→  }
+   185→
+   186→  async function handleDelete() {
+   187→    if (!deleteId) return
+   188→    try {
+   189→      const res = await fetch(`/api/agents/${deleteId}`, { method: 'DELETE' })
+   190→      if (!res.ok) throw new Error('Failed to delete agent')
+   191→      toast.success('Agent supprimé')
+   192→      setDeleteId(null)
+   193→      fetchAgents()
+   194→    } catch {
+   195→      toast.error("Erreur lors de la suppression de l'agent")
+   196→    }
+   197→  }
+   198→
+   199→  async function handleToggleStatus(agent: Agent) {
+   200→    const newStatus = agent.status === 'archived' ? 'draft' : 'archived'
+   201→    try {
+   202→      const res = await fetch(`/api/agents/${agent.id}`, {
+   203→        method: 'PUT',
+   204→        headers: { 'Content-Type': 'application/json' },
+   205→        body: JSON.stringify({ ...agent, status: newStatus }),
+   206→      })
+   207→      if (!res.ok) throw new Error('Failed to update status')
+   208→      toast.success(newStatus === 'archived' ? 'Agent archivé' : 'Agent réactivé')
+   209→      fetchAgents()
+   210→    } catch {
+   211→      toast.error("Erreur lors du changement de statut")
+   212→    }
+   213→  }
+   214→
+   215→  // --- Test Sandbox ---
+   216→
+   217→  async function handleRunTest() {
+   218→    if (!testPrompt.trim() || !editingAgent.systemPrompt.trim()) {
+   219→      toast.error('Le prompt système et le prompt de test sont requis')
+   220→      return
+   221→    }
+   222→    setTestLoading(true)
+   223→    setTestResponse('')
+   224→    try {
+   225→      const res = await fetch('/api/mistral', {
+   226→        method: 'POST',
+   227→        headers: { 'Content-Type': 'application/json' },
+   228→        body: JSON.stringify({
+   229→          messages: [
+   230→            { role: 'system', content: editingAgent.systemPrompt },
+   231→            { role: 'user', content: testPrompt },
+   232→          ],
+   233→        }),
+   234→      })
+   235→      if (!res.ok) throw new Error('Test failed')
+   236→      const data = await res.json()
+   237→      setTestResponse(data.response || data.content || JSON.stringify(data, null, 2))
+   238→    } catch {
+   239→      setTestResponse('Erreur lors de l\'exécution du test. Vérifiez que le serveur Mistral est accessible.')
+   240→    } finally {
+   241→      setTestLoading(false)
+   242→    }
+   243→  }
+   244→
+   245→  // --- Generate System Prompt ---
+   246→
+   247→  async function handleGeneratePrompt() {
+   248→    if (!editingAgent.role.trim() && !editingAgent.mission.trim()) {
+   249→      toast.error('Renseignez au moins le rôle ou la mission de l\'agent')
+   250→      return
+   251→    }
+   252→    setGenerateLoading(true)
+   253→    try {
+   254→      const res = await fetch('/api/mistral', {
+   255→        method: 'POST',
+   256→        headers: { 'Content-Type': 'application/json' },
+   257→        body: JSON.stringify({
+   258→          messages: [
+   259→            {
+   260→              role: 'system',
+   261→              content: `Tu es un expert en conception d'agents IA pour le cinéma. Génère un system prompt détaillé et professionnel pour un agent IA avec les spécifications suivantes:
+   262→Rôle: ${editingAgent.role}
+   263→Mission: ${editingAgent.mission}
+   264→Langue: ${editingAgent.language}
+   265→Format de sortie: ${editingAgent.outputFormat}
+   266→
+   267→Le prompt système doit être complet, précis et prêt à l'emploi. Réponds UNIQUEMENT avec le prompt système, sans explication ni commentaire.`
+   268→            },
+   269→            { role: 'user', content: `Génère le système prompt pour l'agent "${editingAgent.name || editingAgent.role}".` },
+   270→          ],
+   271→        }),
+   272→      })
+   273→      if (!res.ok) throw new Error('Generation failed')
+   274→      const data = await res.json()
+   275→      setEditingAgent((prev) => ({
+   276→        ...prev,
+   277→        systemPrompt: data.response || data.content || '',
+   278→      }))
+   279→      toast.success('Prompt système généré avec succès')
+   280→    } catch {
+   281→      toast.error('Erreur lors de la génération du prompt')
+   282→    } finally {
+   283→      setGenerateLoading(false)
+   284→    }
+   285→  }
+   286→
+   287→  // --- Auto Generation ---
+   288→
+   289→  async function handleAutoGenerate() {
+   290→    setAutoLoading(true)
+   291→    setAutoDialogOpen(true)
+   292→    setSuggestedAgents([])
+   293→    setSelectedSuggestions(new Set())
+   294→    try {
+   295→      const res = await fetch('/api/mistral', {
+   296→        method: 'POST',
+   297→        headers: { 'Content-Type': 'application/json' },
+   298→        body: JSON.stringify({
+   299→          messages: [
+   300→            {
+   301→              role: 'system',
+   302→              content: `Tu es un expert en production cinématographique et en conception d'agents IA. Tu dois suggérer 3 à 5 agents IA spécialisés pour un projet de cinéma/studio.
+   303→Chaque agent doit avoir: name, role, mission, systemPrompt, objectives (une par ligne), tools (une par ligne), limits (une par ligne).
+   304→Les agents typiques pour un studio cinéma: Script Doctor, Vérificateur de Continuité, Écrivain de Dialogues, Directeur de Casting IA, Superviseur Effets Visuels, etc.
+   305→Réponds UNIQUEMENT en JSON valide sous forme de tableau: [{ "name": "...", "role": "...", "mission": "...", "systemPrompt": "...", "objectives": "...", "tools": "...", "limits": "..." }]`
+   306→            },
+   307→            { role: 'user', content: `Suggère des agents IA pertinents pour un projet de studio cinéma.` },
+   308→          ],
+   309→        }),
+   310→      })
+   311→      if (!res.ok) throw new Error('Auto generation failed')
+   312→      const data = await res.json()
+   313→      const content = data.response || data.content || ''
+   314→      const jsonMatch = content.match(/\[[\s\S]*\]/)
+   315→      if (jsonMatch) {
+   316→        const parsed = JSON.parse(jsonMatch[0])
+   317→        setSuggestedAgents(parsed)
+   318→      } else {
+   319→        toast.error('Impossible de parser les suggestions')
+   320→      }
+   321→    } catch {
+   322→      toast.error("Erreur lors de la génération automatique d'agents")
+   323→    } finally {
+   324→      setAutoLoading(false)
+   325→    }
+   326→  }
+   327→
+   328→  function toggleSuggestion(idx: number) {
+   329→    setSelectedSuggestions((prev) => {
+   330→      const next = new Set(prev)
+   331→      if (next.has(idx)) next.delete(idx)
+   332→      else next.add(idx)
+   333→      return next
+   334→    })
+   335→  }
+   336→
+   337→  async function handleCreateSelected() {
+   338→    if (selectedSuggestions.size === 0) {
+   339→      toast.error('Sélectionnez au moins un agent à créer')
+   340→      return
+   341→    }
+   342→    const toCreate = Array.from(selectedSuggestions).map((idx) => ({
+   343→      ...emptyAgent,
+   344→      ...suggestedAgents[idx],
+   345→      projectId: activeProjectId,
+   346→      status: 'draft',
+   347→      version: 1,
+   348→    }))
+   349→    try {
+   350→      for (const agent of toCreate) {
+   351→        await fetch('/api/agents', {
+   352→          method: 'POST',
+   353→          headers: { 'Content-Type': 'application/json' },
+   354→          body: JSON.stringify(agent),
+   355→        })
+   356→      }
+   357→      toast.success(`${toCreate.length} agent(s) créé(s) avec succès`)
+   358→      setAutoDialogOpen(false)
+   359→      setSelectedSuggestions(new Set())
+   360→      fetchAgents()
+   361→    } catch {
+   362→      toast.error("Erreur lors de la création des agents")
+   363→    }
+   364→  }
+   365→
+   366→  // --- Helpers ---
+   367→
+   368→  function updateField<K extends keyof typeof editingAgent>(key: K, value: (typeof editingAgent)[K]) {
+   369→    setEditingAgent((prev) => ({ ...prev, [key]: value }))
+   370→  }
+   371→
+   372→  function copyToClipboard(text: string) {
+   373→    navigator.clipboard.writeText(text)
+   374→    toast.success('Copié dans le presse-papiers')
+   375→  }
+   376→
+   377→  // --- Render ---
+   378→
+   379→  return (
+   380→    <div className="space-y-6">
+   381→      {/* Header */}
+   382→      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+   383→        <div className="flex items-center gap-3">
+   384→          <div className="flex items-center justify-center size-10 rounded-lg bg-amber-500/10">
+   385→            <Bot className="size-5 text-amber-600" />
+   386→          </div>
+   387→          <div>
+   388→            <h2 className="text-xl font-bold tracking-tight">Agents Studio</h2>
+   389→            <p className="text-sm text-muted-foreground">
+   390→              {agents.length} agent{agents.length > 1 ? 's' : ''} •{' '}
+   391→              {agents.filter((a) => a.status === 'active').length} actif{agents.filter((a) => a.status === 'active').length > 1 ? 's' : ''}
+   392→            </p>
+   393→          </div>
+   394→        </div>
+   395→        <div className="flex items-center gap-2">
+   396→          <Button onClick={handleNew} className="bg-amber-500 hover:bg-amber-600 text-white">
+   397→            <Plus className="size-4" />
+   398→            <span className="sm:inline">Nouvel Agent</span>
+   399→          </Button>
+   400→          <Button
+   401→            onClick={handleAutoGenerate}
+   402→            variant="outline"
+   403→            className="border-cyan-500/50 text-cyan-600 hover:bg-cyan-500/10 hover:text-cyan-700"
+   404→          >
+   405→            <Sparkles className="size-4" />
+   406→            <span className="sm:inline">Génération Auto</span>
+   407→          </Button>
+   408→        </div>
+   409→      </div>
+   410→
+   411→      {/* Filter Bar */}
+   412→      <div className="flex items-center gap-2 flex-wrap">
+   413→        {Object.entries(STATUS_LABELS).map(([key, label]) => (
+   414→          <Button
+   415→            key={key}
+   416→            variant={statusFilter === key ? 'default' : 'outline'}
+   417→            size="sm"
+   418→            onClick={() => setStatusFilter(key)}
+   419→          >
+   420→            {key !== 'all' && (
+   421→              <span className={`inline-block size-2 rounded-full mr-1.5 ${STATUS_COLORS[key]}`} />
+   422→            )}
+   423→            {label}
+   424→          </Button>
+   425→        ))}
+   426→      </div>
+   427→
+   428→      {/* Agents Grid */}
+   429→      {loading ? (
+   430→        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+   431→          {[1, 2, 3].map((i) => (
+   432→            <Card key={i} className="animate-pulse">
+   433→              <CardContent className="p-4">
+   434→                <div className="h-5 bg-muted rounded w-2/3 mb-2" />
+   435→                <div className="h-4 bg-muted rounded w-1/2 mb-2" />
+   436→                <div className="h-4 bg-muted rounded w-full" />
+   437→              </CardContent>
+   438→            </Card>
+   439→          ))}
+   440→        </div>
+   441→      ) : filteredAgents.length === 0 ? (
+   442→        <Card className="py-12">
+   443→          <CardContent className="flex flex-col items-center justify-center text-center">
+   444→            <Bot className="size-12 text-muted-foreground/30 mb-4" />
+   445→            <p className="text-lg font-medium text-muted-foreground">Aucun agent trouvé</p>
+   446→            <p className="text-sm text-muted-foreground/70 mt-1">
+   447→              Créez votre premier agent ou utilisez la génération automatique
+   448→            </p>
+   449→            <div className="flex gap-2 mt-4">
+   450→              <Button onClick={handleNew} size="sm" className="bg-amber-500 hover:bg-amber-600 text-white">
+   451→                <Plus className="size-4" />
+   452→                Nouvel Agent
+   453→              </Button>
+   454→              <Button onClick={handleAutoGenerate} size="sm" variant="outline"
+   455→                className="border-cyan-500/50 text-cyan-600 hover:bg-cyan-500/10">
+   456→                <Sparkles className="size-4" />
+   457→                Génération Auto
+   458→              </Button>
+   459→            </div>
+   460→          </CardContent>
+   461→        </Card>
+   462→      ) : (
+   463→        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+   464→          {filteredAgents.map((agent) => (
+   465→            <Card key={agent.id} className="group hover:shadow-md transition-shadow">
+   466→              <CardHeader className="pb-0 px-4 pt-4">
+   467→                <div className="flex items-start justify-between">
+   468→                  <div className="flex items-center gap-2 min-w-0">
+   469→                    <span className={`inline-block size-2.5 rounded-full shrink-0 ${STATUS_COLORS[agent.status] || STATUS_COLORS.draft}`} />
+   470→                    <CardTitle className="text-base font-bold truncate">{agent.name}</CardTitle>
+   471→                  </div>
+   472→                  <Badge variant={STATUS_BADGE_VARIANT[agent.status] || 'secondary'} className="shrink-0 text-[10px]">
+   473→                    {STATUS_LABELS[agent.status] || agent.status}
+   474→                  </Badge>
+   475→                </div>
+   476→              </CardHeader>
+   477→              <CardContent className="px-4 py-3 space-y-3">
+   478→                <p className="text-sm text-muted-foreground">{agent.role}</p>
+   479→                <p className="text-sm text-muted-foreground/80 line-clamp-1">{agent.mission}</p>
+   480→                <Separator />
+   481→                <div className="flex items-center gap-1.5 flex-wrap">
+   482→                  <Badge variant="outline" className="text-[10px]">
+   483→                    v{agent.version}
+   484→                  </Badge>
+   485→                  <Badge variant="outline" className="text-[10px]">
+   486→                    {agent.outputFormat?.toUpperCase()}
+   487→                  </Badge>
+   488→                  <Badge variant="outline" className="text-[10px] uppercase">
+   489→                    {agent.language}
+   490→                  </Badge>
+   491→                </div>
+   492→                <Separator />
+   493→                <div className="flex items-center gap-1 flex-wrap">
+   494→                  <Button variant="ghost" size="icon" className="size-8" title="Éditer" onClick={() => handleEdit(agent)}>
+   495→                    <Pencil className="size-3.5" />
+   496→                  </Button>
+   497→                  <Button variant="ghost" size="icon" className="size-8" title="Tester" onClick={() => { handleEdit(agent) }}>
+   498→                    <TestTube className="size-3.5" />
+   499→                  </Button>
+   500→                  <Button variant="ghost" size="icon" className="size-8" title="Dupliquer" onClick={() => handleDuplicate(agent)}>
+   501→                    <Copy className="size-3.5" />
+   502→                  </Button>
+   503→                  <Button
+   504→                    variant="ghost"
+   505→                    size="icon"
+   506→                    className="size-8"
+   507→                    title={agent.status === 'archived' ? 'Réactiver' : 'Archiver'}
+   508→                    onClick={() => handleToggleStatus(agent)}
+   509→                  >
+   510→                    {agent.status === 'archived' ? <Square className="size-3.5 text-green-500" /> : <Archive className="size-3.5 text-amber-500" />}
+   511→                  </Button>
+   512→                  <Button variant="ghost" size="icon" className="size-8 text-destructive" title="Supprimer" onClick={() => setDeleteId(agent.id)}>
+   513→                    <Trash2 className="size-3.5" />
+   514→                  </Button>
+   515→                </div>
+   516→              </CardContent>
+   517→            </Card>
+   518→          ))}
+   519→        </div>
+   520→      )}
+   521→
+   522→      {/* ===== Agent Editor Dialog ===== */}
+   523→      <Dialog open={editorOpen} onOpenChange={(open) => { if (!open) setEditorOpen(false) }}>
+   524→        <DialogContent className="max-w-5xl max-h-[90vh] flex flex-col p-0">
+   525→          <DialogHeader className="px-6 pt-6 pb-0">
+   526→            <DialogTitle className="flex items-center gap-2">
+   527→              <Bot className="size-5 text-amber-500" />
+   528→              {isNew ? 'Nouvel Agent' : `Éditer: ${editingAgent.name}`}
+   529→            </DialogTitle>
+   530→            <DialogDescription>
+   531→              Configurez votre agent IA avec ses paramètres, mémoire et prompt système.
+   532→            </DialogDescription>
+   533→          </DialogHeader>
+   534→
+   535→          <Tabs defaultValue="identite" className="flex-1 flex flex-col min-h-0 px-6">
+   536→            <TabsList className="w-full justify-start">
+   537→              <TabsTrigger value="identite" className="gap-1.5">
+   538→                <Settings className="size-3.5" />
+   539→                Identité
+   540→              </TabsTrigger>
+   541→              <TabsTrigger value="configuration" className="gap-1.5">
+   542→                <Zap className="size-3.5" />
+   543→                Configuration
+   544→              </TabsTrigger>
+   545→              <TabsTrigger value="memoire" className="gap-1.5">
+   546→                <Save className="size-3.5" />
+   547→                Mémoire & Prompt
+   548→              </TabsTrigger>
+   549→              <TabsTrigger value="test" className="gap-1.5">
+   550→                <TestTube className="size-3.5" />
+   551→                Test Sandbox
+   552→              </TabsTrigger>
+   553→            </TabsList>
+   554→
+   555→            <ScrollArea className="flex-1 min-h-0 mt-4 mb-2">
+   556→              {/* Tab 1: Identité */}
+   557→              <TabsContent value="identite" className="space-y-4 px-1 pb-4">
+   558→                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+   559→                  <div className="space-y-2">
+   560→                    <Label htmlFor="agent-name">Nom</Label>
+   561→                    <Input
+   562→                      id="agent-name"
+   563→                      placeholder="Ex: Script Doctor"
+   564→                      value={editingAgent.name}
+   565→                      onChange={(e) => updateField('name', e.target.value)}
+   566→                    />
+   567→                  </div>
+   568→                  <div className="space-y-2">
+   569→                    <Label htmlFor="agent-role">Rôle</Label>
+   570→                    <Input
+   571→                      id="agent-role"
+   572→                      placeholder="Ex: Correcteur de scénario"
+   573→                      value={editingAgent.role}
+   574→                      onChange={(e) => updateField('role', e.target.value)}
+   575→                    />
+   576→                  </div>
+   577→                </div>
+   578→                <div className="space-y-2">
+   579→                  <Label htmlFor="agent-mission">Mission</Label>
+   580→                  <Textarea
+   581→                    id="agent-mission"
+   582→                    placeholder="Décrivez la mission principale de cet agent..."
+   583→                    rows={3}
+   584→                    value={editingAgent.mission}
+   585→                    onChange={(e) => updateField('mission', e.target.value)}
+   586→                  />
+   587→                </div>
+   588→                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+   589→                  <div className="space-y-2">
+   590→                    <Label>Langue</Label>
+   591→                    <Select value={editingAgent.language} onValueChange={(v) => updateField('language', v)}>
+   592→                      <SelectTrigger className="w-full">
+   593→                        <SelectValue />
+   594→                      </SelectTrigger>
+   595→                      <SelectContent>
+   596→                        <SelectItem value="fr">Français</SelectItem>
+   597→                        <SelectItem value="en">English</SelectItem>
+   598→                      </SelectContent>
+   599→                    </Select>
+   600→                  </div>
+   601→                  <div className="space-y-2">
+   602→                    <Label>Statut</Label>
+   603→                    <Select value={editingAgent.status} onValueChange={(v) => updateField('status', v)}>
+   604→                      <SelectTrigger className="w-full">
+   605→                        <SelectValue />
+   606→                      </SelectTrigger>
+   607→                      <SelectContent>
+   608→                        <SelectItem value="draft">Brouillon</SelectItem>
+   609→                        <SelectItem value="active">Actif</SelectItem>
+   610→                        <SelectItem value="testing">Test</SelectItem>
+   611→                        <SelectItem value="archived">Archivé</SelectItem>
+   612→                      </SelectContent>
+   613→                    </Select>
+   614→                  </div>
+   615→                  <div className="space-y-2">
+   616→                    <Label>Format de sortie</Label>
+   617→                    <Select value={editingAgent.outputFormat} onValueChange={(v) => updateField('outputFormat', v)}>
+   618→                      <SelectTrigger className="w-full">
+   619→                        <SelectValue />
+   620→                      </SelectTrigger>
+   621→                      <SelectContent>
+   622→                        <SelectItem value="text">Texte</SelectItem>
+   623→                        <SelectItem value="json">JSON</SelectItem>
+   624→                        <SelectItem value="markdown">Markdown</SelectItem>
+   625→                      </SelectContent>
+   626→                    </Select>
+   627→                  </div>
+   628→                </div>
+   629→              </TabsContent>
+   630→
+   631→              {/* Tab 2: Configuration */}
+   632→              <TabsContent value="configuration" className="space-y-4 px-1 pb-4">
+   633→                <div className="space-y-2">
+   634→                  <Label htmlFor="agent-context">Contexte</Label>
+   635→                  <Textarea
+   636→                    id="agent-context"
+   637→                    placeholder="Décrivez le contexte global dans lequel l'agent opère (projet, univers, contraintes)..."
+   638→                    rows={6}
+   639→                    value={editingAgent.context}
+   640→                    onChange={(e) => updateField('context', e.target.value)}
+   641→                  />
+   642→                </div>
+   643→                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+   644→                  <div className="space-y-2">
+   645→                    <Label htmlFor="agent-objectives">Objectifs <span className="text-muted-foreground text-xs">(un par ligne)</span></Label>
+   646→                    <Textarea
+   647→                      id="agent-objectives"
+   648→                      placeholder="Analyser la cohérence du scénario&#10;Vérifier les dialogues&#10;Suggérer des améliorations"
+   649→                      rows={6}
+   650→                      value={editingAgent.objectives}
+   651→                      onChange={(e) => updateField('objectives', e.target.value)}
+   652→                    />
+   653→                  </div>
+   654→                  <div className="space-y-2">
+   655→                    <Label htmlFor="agent-limits">Limites <span className="text-muted-foreground text-xs">(un par ligne)</span></Label>
+   656→                    <Textarea
+   657→                      id="agent-limits"
+   658→                      placeholder="Ne pas modifier le style de l'auteur&#10;Respecter les contraintes de budget&#10;Garder les personnages cohérents"
+   659→                      rows={6}
+   660→                      value={editingAgent.limits}
+   661→                      onChange={(e) => updateField('limits', e.target.value)}
+   662→                    />
+   663→                  </div>
+   664→                </div>
+   665→                <div className="space-y-2">
+   666→                  <Label htmlFor="agent-tools">Outils disponibles <span className="text-muted-foreground text-xs">(un par ligne)</span></Label>
+   667→                  <Textarea
+   668→                    id="agent-tools"
+   669→                    placeholder="Recherche dans le scénario&#10;Analyse de personnages&#10;Vérification de continuité&#10;Génération de rapports"
+   670→                    rows={4}
+   671→                    value={editingAgent.tools}
+   672→                    onChange={(e) => updateField('tools', e.target.value)}
+   673→                  />
+   674→                </div>
+   675→              </TabsContent>
+   676→
+   677→              {/* Tab 3: Mémoire & Prompt */}
+   678→              <TabsContent value="memoire" className="space-y-4 px-1 pb-4">
+   679→                <div className="space-y-2">
+   680→                  <Label htmlFor="agent-memory">Mémoire</Label>
+   681→                  <Textarea
+   682→                    id="agent-memory"
+   683→                    placeholder="Informations que l'agent doit mémoriser entre les sessions..."
+   684→                    rows={4}
+   685→                    value={editingAgent.memory}
+   686→                    onChange={(e) => updateField('memory', e.target.value)}
+   687→                  />
+   688→                </div>
+   689→                <div className="space-y-2">
+   690→                  <div className="flex items-center justify-between">
+   691→                    <Label htmlFor="agent-system-prompt">Prompt Système</Label>
+   692→                    <Button
+   693→                      type="button"
+   694→                      variant="outline"
+   695→                      size="sm"
+   696→                      className="border-cyan-500/50 text-cyan-600 hover:bg-cyan-500/10"
+   697→                      onClick={handleGeneratePrompt}
+   698→                      disabled={generateLoading}
+   699→                    >
+   700→                      {generateLoading ? (
+   701→                        <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+   702→                      ) : (
+   703→                        <Sparkles className="size-3.5" />
+   704→                      )}
+   705→                      Générer avec Mistral
+   706→                    </Button>
+   707→                  </div>
+   708→                  <Textarea
+   709→                    id="agent-system-prompt"
+   710→                    placeholder="Tu es un expert en scénarisation cinématographique. Ton rôle est de..."
+   711→                    rows={16}
+   712→                    value={editingAgent.systemPrompt}
+   713→                    onChange={(e) => updateField('systemPrompt', e.target.value)}
+   714→                    className="font-mono text-sm bg-zinc-950 text-zinc-100 border-zinc-800 placeholder:text-zinc-500 focus-visible:ring-cyan-500/50 focus-visible:border-cyan-500/50"
+   715→                  />
+   716→                </div>
+   717→              </TabsContent>
+   718→
+   719→              {/* Tab 4: Test Sandbox */}
+   720→              <TabsContent value="test" className="space-y-4 px-1 pb-4">
+   721→                <div className="space-y-2">
+   722→                  <Label htmlFor="test-prompt">Prompt de Test</Label>
+   723→                  <Textarea
+   724→                    id="test-prompt"
+   725→                    placeholder="Entrez un prompt pour tester l'agent..."
+   726→                    rows={4}
+   727→                    value={testPrompt}
+   728→                    onChange={(e) => setTestPrompt(e.target.value)}
+   729→                  />
+   730→                </div>
+   731→                <Button
+   732→                  onClick={handleRunTest}
+   733→                  disabled={testLoading || !testPrompt.trim()}
+   734→                  className="bg-amber-500 hover:bg-amber-600 text-white"
+   735→                >
+   736→                  {testLoading ? (
+   737→                    <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+   738→                  ) : (
+   739→                    <Play className="size-4" />
+   740→                  )}
+   741→                  Exécuter Test
+   742→                </Button>
+   743→
+   744→                {(testResponse || testLoading) && (
+   745→                  <div className="space-y-2">
+   746→                    <div className="flex items-center justify-between">
+   747→                      <Label>Réponse</Label>
+   748→                      {testResponse && (
+   749→                        <Button
+   750→                          variant="ghost"
+   751→                          size="sm"
+   752→                          className="h-7 text-xs"
+   753→                          onClick={() => copyToClipboard(testResponse)}
+   754→                        >
+   755→                          <Copy className="size-3" />
+   756→                          Copier
+   757→                        </Button>
+   758→                      )}
+   759→                    </div>
+   760→                    <div className="font-mono text-sm bg-zinc-950 text-zinc-100 border border-zinc-800 rounded-lg p-4 min-h-[150px] max-h-[400px] overflow-y-auto whitespace-pre-wrap">
+   761→                      {testLoading ? (
+   762→                        <div className="flex items-center gap-2 text-zinc-400">
+   763→                          <span className="size-4 animate-spin rounded-full border-2 border-zinc-500 border-t-transparent" />
+   764→                          Exécution en cours...
+   765→                        </div>
+   766→                      ) : testResponse ? (
+   767→                        testResponse
+   768→                      ) : null}
+   769→                    </div>
+   770→                  </div>
+   771→                )}
+   772→              </TabsContent>
+   773→            </ScrollArea>
+   774→
+   775→            <DialogFooter className="px-6 pb-6 pt-2 border-t shrink-0">
+   776→              <Button variant="outline" onClick={() => setEditorOpen(false)}>
+   777→                Annuler
+   778→              </Button>
+   779→              <Button onClick={handleSave} className="bg-amber-500 hover:bg-amber-600 text-white">
+   780→                <Save className="size-4" />
+   781→                {isNew ? 'Créer l\'Agent' : 'Sauvegarder'}
+   782→              </Button>
+   783→            </DialogFooter>
+   784→          </Tabs>
+   785→        </DialogContent>
+   786→      </Dialog>
+   787→
+   788→      {/* ===== Auto Generation Dialog ===== */}
+   789→      <Dialog open={autoDialogOpen} onOpenChange={(open) => { if (!open) setAutoDialogOpen(false) }}>
+   790→        <DialogContent className="max-w-3xl max-h-[80vh] flex flex-col">
+   791→          <DialogHeader>
+   792→            <DialogTitle className="flex items-center gap-2">
+   793→              <Sparkles className="size-5 text-cyan-500" />
+   794→              Génération Automatique d'Agents
+   795→            </DialogTitle>
+   796→            <DialogDescription>
+   797→              L'IA analyse votre projet et suggère des agents spécialisés. Sélectionnez ceux que vous souhaitez créer.
+   798→            </DialogDescription>
+   799→          </DialogHeader>
+   800→
+   801→          <ScrollArea className="flex-1 min-h-0 max-h-[50vh] -mx-6 px-6">
+   802→            {autoLoading ? (
+   803→              <div className="flex flex-col items-center justify-center py-12 gap-3">
+   804→                <span className="size-8 animate-spin rounded-full border-3 border-cyan-500 border-t-transparent" />
+   805→                <p className="text-sm text-muted-foreground">Analyse en cours et génération des suggestions...</p>
+   806→              </div>
+   807→            ) : suggestedAgents.length === 0 ? (
+   808→              <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+   809→                <Bot className="size-10 mb-3 opacity-30" />
+   810→                <p>Aucune suggestion disponible</p>
+   811→              </div>
+   812→            ) : (
+   813→              <div className="space-y-3 py-2">
+   814→                {suggestedAgents.map((suggestion, idx) => (
+   815→                  <Card
+   816→                    key={idx}
+   817→                    className={`cursor-pointer transition-all hover:shadow-md ${
+   818→                      selectedSuggestions.has(idx) ? 'ring-2 ring-cyan-500 border-cyan-500/50' : ''
+   819→                    }`}
+   820→                    onClick={() => toggleSuggestion(idx)}
+   821→                  >
+   822→                    <CardContent className="p-4">
+   823→                      <div className="flex items-start gap-3">
+   824→                        <div className={`mt-0.5 size-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
+   825→                          selectedSuggestions.has(idx)
+   826→                            ? 'bg-cyan-500 border-cyan-500 text-white'
+   827→                            : 'border-muted-foreground/30'
+   828→                        }`}>
+   829→                          {selectedSuggestions.has(idx) && <CheckCircle className="size-3.5" />}
+   830→                        </div>
+   831→                        <div className="min-w-0 flex-1">
+   832→                          <div className="flex items-center gap-2 mb-1">
+   833→                            <span className="font-semibold text-sm">{suggestion.name}</span>
+   834→                            <Badge variant="outline" className="text-[10px]">{suggestion.role}</Badge>
+   835→                          </div>
+   836→                          <p className="text-sm text-muted-foreground line-clamp-2">{suggestion.mission}</p>
+   837→                        </div>
+   838→                      </div>
+   839→                    </CardContent>
+   840→                  </Card>
+   841→                ))}
+   842→              </div>
+   843→            )}
+   844→          </ScrollArea>
+   845→
+   846→          <DialogFooter className="shrink-0 pt-2 border-t">
+   847→            <Button variant="outline" onClick={() => setAutoDialogOpen(false)}>
+   848→              Annuler
+   849→            </Button>
+   850→            <Button
+   851→              onClick={handleCreateSelected}
+   852→              disabled={selectedSuggestions.size === 0 || autoLoading}
+   853→              className="bg-cyan-500 hover:bg-cyan-600 text-white"
+   854→            >
+   855→              <Plus className="size-4" />
+   856→              Créer {selectedSuggestions.size} agent{selectedSuggestions.size > 1 ? 's' : ''}
+   857→            </Button>
+   858→          </DialogFooter>
+   859→        </DialogContent>
+   860→      </Dialog>
+   861→
+   862→      {/* ===== Delete Confirmation ===== */}
+   863→      <AlertDialog open={!!deleteId} onOpenChange={(open) => { if (!open) setDeleteId(null) }}>
+   864→        <AlertDialogContent>
+   865→          <AlertDialogHeader>
+   866→            <AlertDialogTitle>Supprimer cet agent ?</AlertDialogTitle>
+   867→            <AlertDialogDescription>
+   868→              Cette action est irréversible. L'agent et toutes ses configurations seront définitivement supprimés.
+   869→            </AlertDialogDescription>
+   870→          </AlertDialogHeader>
+   871→          <AlertDialogFooter>
+   872→            <AlertDialogCancel>Annuler</AlertDialogCancel>
+   873→            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-white hover:bg-destructive/90">
+   874→              <Trash2 className="size-4" />
+   875→              Supprimer
+   876→            </AlertDialogAction>
+   877→          </AlertDialogFooter>
+   878→        </AlertDialogContent>
+   879→      </AlertDialog>
+   880→    </div>
+   881→  )
+   882→}
